@@ -1,0 +1,18 @@
+# Environments
+.env
+.env.local
+.env.production
+
+# Database
+fixmystreet.db
+*.sqlite
+
+# Dependencies
+node_modules/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/

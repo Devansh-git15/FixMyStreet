@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Log In - FixMyStreet</title>
+    <meta name="description" content="Sign in to your FixMyStreet account to manage and track your civic reports.">
+    <!-- PWA Config -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#2563eb">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+                    colors: {
+                        brand: { 50:'#eff6ff', 100:'#dbeafe', 200:'#bfdbfe', 300:'#93c5fd', 400:'#60a5fa', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8', 800:'#1e40af', 900:'#1e3a8a', 950:'#172554' },
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .bg-grid-slate-100 { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='32' height='32' fill='none' stroke='%23f1f5f9'%3e%3cpath d='M0 .5H31.5V32'/%3e%3c/svg%3e"); }
+    </style>
+</head>
+<body class="font-sans text-slate-600 bg-slate-50 antialiased min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+    
+    <div class="absolute inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] bg-top -z-10"></div>
+
+    <div class="w-full max-w-md bg-white rounded-[2.5rem] shadow-2xl shadow-brand-900/10 border border-slate-100 overflow-hidden">
+        <div class="p-10 text-center">
+            <!-- Link Logo to Home -->
+            <a href="index.html" class="block w-16 h-16 bg-brand-600 rounded-2xl flex items-center justify-center text-white text-3xl mx-auto mb-6 shadow-lg shadow-brand-500/30 hover:scale-105 transition">
+                <i class="fa-solid fa-city"></i>
+            </a>
+            <h1 class="text-2xl font-extrabold text-slate-900 mb-2">Welcome Back</h1>
+            <p class="text-slate-500">Sign in to manage your civic reports</p>
+        </div>
+
+        <div id="errorMessage" class="hidden mx-10 mb-4 p-3 bg-red-50 text-red-600 rounded-lg text-sm font-medium border border-red-100 text-center"></div>
+
+        <form id="loginForm" class="px-10 pb-10 space-y-5">
+            <div class="space-y-2">
+                <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Email Address</label>
+                <div class="relative">
+                    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400"><i class="fa-regular fa-envelope"></i></div>
+                    <input type="email" id="email" required placeholder="name@example.com" class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-500 transition">
+                </div>
+            </div>
+            <div class="space-y-2">
+                <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Password</label>
+                <div class="relative">
+                    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400"><i class="fa-solid fa-lock"></i></div>
+                    <input type="password" id="password" required placeholder="••••••••" class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-500 transition">
+                </div>
+            </div>
+
+            <button type="submit" id="submitBtn" class="w-full py-4 rounded-xl bg-brand-600 text-white font-bold shadow-xl shadow-brand-500/20 hover:bg-brand-700 hover:shadow-2xl transition-all transform hover:-translate-y-1">
+                Sign In
+            </button>
+            
+            <p class="text-center text-sm text-slate-500">Don't have an account? <a href="signup.html" class="text-brand-600 font-bold hover:underline">Sign up</a></p>
+        </form>
+
+        <!-- OTP Verification Form -->
+        <form id="otpForm" class="px-10 pb-10 space-y-5 hidden">
+            <div class="text-center mb-6">
+                <div class="w-16 h-16 bg-brand-100 text-brand-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner">
+                    <i class="fa-solid fa-envelope-open-text text-2xl"></i>
+                </div>
+                <p class="text-slate-500 text-sm">We've sent a new 6-digit code to <br><span id="userEmailDisplay" class="font-bold text-slate-700"></span></p>
+            </div>
+
+            <div class="space-y-2">
+                <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Authentication Code</label>
+                <div class="relative">
+                    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400"><i class="fa-solid fa-key"></i></div>
+                    <input type="text" id="otpCode" placeholder="Enter 6-digit code" pattern="[0-9]{6}" maxlength="6" class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-medium text-center tracking-[0.5em] text-lg focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-500 transition">
+                </div>
+            </div>
+
+            <button type="submit" id="verifyBtn" class="w-full py-4 rounded-xl bg-brand-600 text-white font-bold shadow-xl shadow-brand-500/20 hover:bg-brand-700 hover:shadow-2xl transition-all transform hover:-translate-y-1 flex items-center justify-center gap-2">
+                <span>Verify Account</span>
+                <i class="fa-solid fa-check-circle"></i>
+            </button>
+
+            <p class="text-center mt-4 text-sm text-slate-500">
+                Didn't receive the code? 
+                <button type="button" id="resendOtpBtn" class="text-brand-600 font-bold hover:underline disabled:text-slate-400 disabled:no-underline" disabled>
+                    Resend in <span id="resendTimer">60</span>s
+                </button>
+            </p>
+        </form>
+    </div>
+
+    <script>
+        const form = document.getElementById('loginForm');
+        const otpForm = document.getElementById('otpForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const errorMsg = document.getElementById('errorMessage');
+        let currentUserEmail = '';
+        let resendInterval;
+
+        const startResendTimer = () => {
+            let timeLeft = 60;
+            const resendBtn = document.getElementById('resendOtpBtn');
+            const timerEl = document.getElementById('resendTimer');
+            resendBtn.disabled = true;
+            timerEl.textContent = timeLeft;
+            clearInterval(resendInterval);
+            resendInterval = setInterval(() => {
+                timeLeft--;
+                timerEl.textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(resendInterval);
+                    resendBtn.disabled = false;
+                    resendBtn.innerHTML = 'Resend Code Now';
+                }
+            }, 1000);
+        };
+
+        document.getElementById('resendOtpBtn').addEventListener('click', async () => {
+            const resendBtn = document.getElementById('resendOtpBtn');
+            resendBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Sending...';
+            resendBtn.disabled = true;
+            try {
+                await fetch('/api/auth/resend-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: currentUserEmail })
+                });
+            } catch (err) {}
+            startResendTimer();
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorMsg.classList.add('hidden');
+            
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+
+            submitBtn.disabled = true;
+            submitBtn.innerText = 'Signing In...';
+
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    window.location.href = data.redirect || 'dashboard.html';
+                } else {
+                    if (response.status === 403 && data.error.includes('verify your email')) {
+                        // User needs to verify OTP
+                        currentUserEmail = email;
+                        
+                        // Automatically trigger resend to make sure they have a fresh code
+                        fetch('/api/auth/resend-otp', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email })
+                        });
+
+                        document.getElementById('userEmailDisplay').textContent = email;
+                        form.classList.add('hidden');
+                        otpForm.classList.remove('hidden');
+                        document.querySelector('p.text-slate-500').textContent = 'Please verify your email to continue.';
+                        startResendTimer();
+                        errorMsg.classList.add('hidden'); // clear the error message to cleanly show OTP UI
+                    } else {
+                        errorMsg.textContent = data.error || 'Login failed';
+                        errorMsg.classList.remove('hidden');
+                        submitBtn.disabled = false;
+                        submitBtn.innerText = 'Sign In';
+                    }
+                }
+            } catch (err) {
+                errorMsg.textContent = 'Network error. Please try again.';
+                errorMsg.classList.remove('hidden');
+                submitBtn.disabled = false;
+                submitBtn.innerText = 'Sign In';
+            }
+        });
+
+        otpForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorMsg.classList.add('hidden');
+
+            const otp = document.getElementById('otpCode').value.trim();
+            const verifyBtn = document.getElementById('verifyBtn');
+            
+            verifyBtn.disabled = true;
+            verifyBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Verifying...';
+
+            try {
+                const response = await fetch('/api/auth/verify-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: currentUserEmail, otp })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    verifyBtn.classList.replace('bg-brand-600', 'bg-green-500');
+                    verifyBtn.innerHTML = '<i class="fa-solid fa-check"></i> Account Verified!';
+                    setTimeout(() => window.location.href = data.redirect || 'dashboard.html', 800);
+                } else {
+                    errorMsg.textContent = data.error || 'Invalid OTP.';
+                    errorMsg.classList.remove('hidden');
+                    verifyBtn.disabled = false;
+                    verifyBtn.innerHTML = '<span>Verify Account</span> <i class="fa-solid fa-check-circle"></i>';
+                }
+            } catch (err) {
+                errorMsg.textContent = 'Cannot connect to server.';
+                errorMsg.classList.remove('hidden');
+                verifyBtn.disabled = false;
+                verifyBtn.innerHTML = '<span>Verify Account</span> <i class="fa-solid fa-check-circle"></i>';
+            }
+        });
+    </script>
+    <!-- PWA Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('ServiceWorker registration failed: ', err));
+            });
+        }
+    </script>
+</body>
+</html>

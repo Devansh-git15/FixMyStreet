@@ -1,0 +1,1010 @@
+require("dotenv").config();
+const express    = require("express");
+const bodyParser = require("body-parser");
+const session    = require("express-session");
+const cookieParser = require("cookie-parser");
+const bcrypt     = require("bcrypt");
+const helmet     = require("helmet");
+const path       = require("path");
+const nodemailer = require("nodemailer");
+const db         = require("./database");
+
+const app  = express();
+const PORT = process.env.PORT || 3000;
+const SALT_ROUNDS = 10;
+
+// Health check for deployment monitoring
+app.get("/health", (req, res) => res.json({ status: "ok", time: new Date() }));
+
+// ── Simple in-memory rate limiter for auth routes ────────────────────────────
+const rateLimitStore = new Map();
+function authRateLimit(req, res, next) {
+  const ip = req.ip || req.connection.remoteAddress || 'unknown';
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000; // 15 minutes
+  const maxAttempts = 20;
+
+  if (!rateLimitStore.has(ip)) {
+    rateLimitStore.set(ip, { count: 1, resetAt: now + windowMs });
+    return next();
+  }
+
+  const entry = rateLimitStore.get(ip);
+  if (now > entry.resetAt) {
+    rateLimitStore.set(ip, { count: 1, resetAt: now + windowMs });
+    return next();
+  }
+
+  if (entry.count >= maxAttempts) {
+    return res.status(429).json({ error: "Too many attempts. Please wait 15 minutes and try again." });
+  }
+
+  entry.count++;
+  next();
+}
+
+// Clean up rate limit store periodically
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of rateLimitStore.entries()) {
+    if (now > entry.resetAt) rateLimitStore.delete(ip);
+  }
+}, 5 * 60 * 1000);
+
+// ── Nodemailer Setup ──────────────────────────────────────────────────────────
+let transporter;
+if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+  transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS
+    }
+  });
+  console.log("📨 Real Gmail Server ready. Emails will be sent to the inbox!");
+} else {
+  nodemailer.createTestAccount().then(account => {
+    transporter = nodemailer.createTransport({
+      host: account.smtp.host,
+      port: account.smtp.port,
+      secure: account.smtp.secure,
+      auth: { user: account.user, pass: account.pass }
+    });
+    console.log("📨 Ethereal Mock Email Server ready.");
+  }).catch(err => console.error("Nodemailer init error:", err));
+}
+
+function sendOTP(email, otp) {
+  if (!transporter) return console.log(`[FALLBACK] OTP for ${email}: ${otp}`);
+  
+  const mailOptions = {
+    from: process.env.EMAIL_USER || '"FixMyStreet Auth" <no-reply@fixmystreet.local>',
+    to: email,
+    subject: "Your OTP for FixMyStreet",
+    html: `<p>Your OTP code is <b>${otp}</b>.</p><p>It will expire in 10 minutes.</p>`
+  };
+  
+  transporter.sendMail(mailOptions, (err, info) => {
+    if (err) return console.error('Error sending email:', err);
+    console.log(`🔑 DEVELOPMENT OTP CODE: ${otp}`);
+    console.log('📧 Mock Email Sent! Preview URL: %s', nodemailer.getTestMessageUrl(info));
+  });
+}
+
+// ── Middleware ────────────────────────────────────────────────────────────────
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+// Request Logger
+app.use((req, res, next) => {
+  if (req.method === 'POST' && req.url.includes('/api/reports')) {
+    console.log(`[${new Date().toISOString()}] 📤 Incoming Report Submission... Size: ${req.get('content-length') || 'unknown'} bytes`);
+  }
+  next();
+});
+
+app.use(helmet({
+  contentSecurityPolicy: false, // Allow CDNs for demo purposes
+}));
+
+app.use(cookieParser());
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET || "fixmystreet-secret-key-change-in-production",
+    resave: false,
+    saveUninitialized: false,
+    cookie: { 
+      maxAge: 24 * 60 * 60 * 1000, // 24 hours
+      httpOnly: true,
+      secure: false, // Set to false for local testing
+      sameSite: 'lax'
+    },
+  })
+);
+
+// Prevent caching to ensure the latest version of the site is always displayed
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('Surrogate-Control', 'no-store');
+  next();
+});
+
+app.use(express.static(path.join(__dirname, "public"), {
+  etag: false,
+  maxAge: 0
+}));
+
+// Global Error Handler for Payload Too Large (must come AFTER body parsers)
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') {
+    console.error('❌ Payload too large:', err.message);
+    return res.status(413).json({ error: "File(s) too large even after compression. Please try fewer or smaller images." });
+  }
+  next(err);
+});
+
+// Database initialized via database.js async logic
+
+
+// ── Auth Middleware ───────────────────────────────────────────────────────────
+const requireAuth = (req, res, next) => {
+  if (!req.session.userId) return res.status(401).json({ error: "Unauthorized – please log in." });
+  db.get("SELECT role, accountStatus FROM users WHERE id = ?", [req.session.userId], (err, user) => {
+    if (err || !user || user.accountStatus !== 'active') {
+      req.session.destroy();
+      return res.status(403).json({ error: "Your account is " + (user ? user.accountStatus : "not found") + "." });
+    }
+    req.userRole = user.role; // Attach live role to request
+    next();
+  });
+};
+
+const requireAdmin = (req, res, next) => {
+  if (!req.session.userId) return res.status(401).json({ error: "Unauthorized." });
+  db.get("SELECT role, accountStatus FROM users WHERE id = ?", [req.session.userId], (err, user) => {
+    if (err || !user || user.role !== "admin" || user.accountStatus !== 'active') {
+      if (user && user.role !== "admin") return res.status(403).json({ error: "Forbidden – admin access only." });
+      req.session.destroy();
+      return res.status(403).json({ error: "Account inaccessible." });
+    }
+    req.userRole = user.role;
+    next();
+  });
+};
+
+// =============================================================================
+// AUTH ROUTES
+// =============================================================================
+
+// POST /api/auth/signup
+app.post("/api/auth/signup", authRateLimit, (req, res) => {
+  const { fullName, email, phone, password, city, role } = req.body;
+
+  if (!fullName || !email || !password)
+    return res.status(400).json({ error: "fullName, email and password are required." });
+
+  db.get("SELECT id, isVerified FROM users WHERE email = ?", [email], (err, row) => {
+    if (err)  return res.status(500).json({ error: err.message });
+
+    const issueOtp = () => {
+      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
+      db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        sendOTP(email, otp);
+        res.status(201).json({ message: "OTP sent to email.", requiresOtp: true });
+      });
+    };
+
+    if (row) {
+      if (row.isVerified === 1) {
+        return res.status(400).json({ error: "Email already registered." });
+      }
+      
+      // Account exists but not verified. Update the details safely and resend OTP.
+      bcrypt.hash(password, SALT_ROUNDS, (err, hash) => {
+        if (err) return res.status(500).json({ error: "Error hashing password." });
+        db.run(
+          `UPDATE users SET fullName=?, phone=?, password=?, city=?, role=? WHERE email=?`,
+          [fullName, phone || null, hash, city || null, role || "citizen", email],
+          function (err) {
+            if (err) return res.status(500).json({ error: err.message });
+            issueOtp();
+          }
+        );
+      });
+    } else {
+      // Create new user
+      bcrypt.hash(password, SALT_ROUNDS, (err, hash) => {
+        if (err) return res.status(500).json({ error: "Error hashing password." });
+        db.run(
+          `INSERT INTO users (fullName, email, phone, password, city, role, isVerified, createdAt) VALUES (?, ?, ?, ?, ?, ?, 0, datetime('now'))`,
+          [fullName, email, phone || null, hash, city || null, role || "citizen"],
+          function (err) {
+            if (err) return res.status(500).json({ error: err.message });
+            issueOtp();
+          }
+        );
+      });
+    }
+  });
+});
+
+// POST /api/auth/verify-otp
+app.post("/api/auth/verify-otp", (req, res) => {
+  const { email, otp } = req.body;
+  if (!email || !otp) return res.status(400).json({ error: "Email and OTP are required." });
+
+  db.get("SELECT * FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1", [email], (err, otpRecord) => {
+    if (err) return res.status(500).json({ error: err.message });
+    if (!otpRecord) return res.status(400).json({ error: "No OTP found for this email." });
+    
+    if (new Date() > new Date(otpRecord.expiresAt)) {
+      return res.status(400).json({ error: "OTP has expired. Please request a new one." });
+    }
+    
+    if (otpRecord.otp !== otp) {
+      return res.status(400).json({ error: "Invalid OTP." });
+    }
+
+    db.run("UPDATE users SET isVerified = 1 WHERE email = ?", [email], (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      
+      // Get user to establish session
+      db.get("SELECT id, fullName, role FROM users WHERE email = ?", [email], (err, user) => {
+        if (err || !user) return res.status(500).json({ error: "User not found after verification." });
+        
+        req.session.userId   = user.id;
+        req.session.role     = user.role;
+        req.session.fullName = user.fullName;
+        
+        // Clean up OTPs
+        db.run("DELETE FROM otps WHERE email = ?", [email]);
+        
+        res.json({ message: "Account verified successfully.", redirect: user.role === "admin" ? "/admin.html" : "/dashboard.html" });
+      });
+    });
+  });
+});
+
+// POST /api/auth/resend-otp
+app.post("/api/auth/resend-otp", (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: "Email is required." });
+
+  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
+  
+  db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      sendOTP(email, otp);
+      res.json({ message: "A new OTP has been sent." });
+  });
+});
+
+// POST /api/auth/login
+app.post("/api/auth/login", authRateLimit, (req, res) => {
+  const { email, password } = req.body;
+  if (!email || !password)
+    return res.status(400).json({ error: "Email and password are required." });
+
+  db.get("SELECT * FROM users WHERE email = ?", [email], (err, user) => {
+    if (err)   return res.status(500).json({ error: err.message });
+    if (!user) return res.status(400).json({ error: "Invalid credentials." });
+    
+    if (user.isVerified === 0) {
+      return res.status(403).json({ error: "Your account is not verified. Please verify your email first." });
+    }
+    
+    if (user.accountStatus === 'suspended') {
+      return res.status(403).json({ error: "Your account has been temporarily suspended." });
+    }
+    if (user.accountStatus === 'deactivated') {
+      return res.status(403).json({ error: "Your account has been permanently deactivated." });
+    }
+
+    bcrypt.compare(password, user.password, (err, match) => {
+      if (!match) return res.status(400).json({ error: "Invalid credentials." });
+
+      req.session.userId   = user.id;
+      req.session.role     = user.role;
+      req.session.fullName = user.fullName;
+
+      console.log(`[DEBUG] Login successful for: ${user.email} (ID: ${user.id}, Role: ${user.role})`);
+      
+      req.session.save((err) => {
+        if (err) console.error("[DEBUG] Session save error:", err);
+        res.json({
+          message:  "Logged in successfully.",
+          redirect: user.role === "admin" ? "/admin.html" : "/dashboard.html",
+        });
+      });
+    });
+  });
+});
+
+// POST /api/auth/logout
+app.post("/api/auth/logout", (req, res) => {
+  req.session.destroy((err) => {
+    if (err) return res.status(500).json({ error: "Could not log out." });
+    res.json({ message: "Logged out." });
+  });
+});
+
+// GET /api/auth/me
+app.get("/api/auth/me", (req, res) => {
+  console.log(`[DEBUG] /api/auth/me check. Session ID: ${req.sessionID}, UserID in session: ${req.session.userId}`);
+  if (req.session.userId) {
+    db.get("SELECT id, role, fullName FROM users WHERE id = ?", [req.session.userId], (err, user) => {
+      if (err) {
+        console.error("[DEBUG] DB Error in /api/auth/me:", err.message);
+        return res.json({ loggedIn: false });
+      }
+      if (!user) {
+        console.warn(`[DEBUG] User ID ${req.session.userId} not found in database.`);
+        return res.json({ loggedIn: false });
+      }
+      console.log(`[DEBUG] Auth check PASSED for: ${user.fullName}`);
+      res.json({
+        loggedIn: true,
+        userId:   user.id,
+        fullName: user.fullName,
+        role:     user.role,
+      });
+    });
+  } else {
+    console.log("[DEBUG] Auth check FAILED: No userId in session.");
+    res.json({ loggedIn: false });
+  }
+});
+
+// GET /api/brokers - Get list of active brokers
+app.get("/api/brokers", (req, res) => {
+  db.all(
+    `SELECT id, fullName FROM users WHERE role = 'broker' AND accountStatus = 'active' ORDER BY fullName ASC`,
+    [],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
+// =============================================================================
+// REPORT ROUTES
+// =============================================================================
+
+// POST /api/reports  – Submit a new report
+app.post("/api/reports", requireAuth, (req, res) => {
+  const { issueType, location, latitude, longitude, description, imageUrl, priority, visibility, targetBrokerId } = req.body;
+  const userId      = req.session.userId;
+  const complaintId = "#FIX-" + Math.floor(10000000 + Math.random() * 90000000);
+
+  if (!issueType || !location)
+    return res.status(400).json({ error: "issueType and location are required." });
+
+  db.run(
+    `INSERT INTO reports
+       (complaintId, userId, issueType, location, latitude, longitude,
+        description, imageUrl, priority, status, visibility, targetBrokerId, date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, datetime('now'))`,
+    [complaintId, userId, issueType, location,
+     latitude || null, longitude || null,
+     description || null, imageUrl || null, priority || "Medium",
+     visibility || 'public', targetBrokerId || null],
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.status(201).json({ message: "Report submitted.", complaintId, id: this.lastID });
+    }
+  );
+});
+
+// GET /api/reports  – My reports (citizens) or all reports (admin)
+app.get("/api/reports", requireAuth, (req, res) => {
+  const userId = req.session.userId;
+  const role   = req.userRole;
+
+  let query = "";
+  let params = [];
+
+  if (role === "admin") {
+    query = `SELECT r.*, u.fullName AS reporterName
+             FROM reports r
+             LEFT JOIN users u ON r.userId = u.id
+             ORDER BY r.date DESC`;
+  } else if (role === "broker") {
+    query = `SELECT r.*, u.fullName AS reporterName
+             FROM reports r
+             LEFT JOIN users u ON r.userId = u.id
+             WHERE r.userId = ? OR r.targetBrokerId = ?
+             ORDER BY r.date DESC`;
+    params = [userId, userId];
+  } else {
+    query = `SELECT r.*, u.fullName AS reporterName
+             FROM reports r
+             LEFT JOIN users u ON r.userId = u.id
+             WHERE r.userId = ?
+             ORDER BY r.date DESC`;
+    params = [userId];
+  }
+
+  db.all(query, params, (err, reports) => {
+    if (err) return res.status(500).json({ error: err.message });
+
+    // Build quick stats
+    const stats = {
+      total:      reports.length,
+      pending:    reports.filter(r => r.status === "Pending").length,
+      inProgress: reports.filter(r => r.status === "In Progress").length,
+      resolved:   reports.filter(r => r.status === "Resolved").length,
+      rejected:   reports.filter(r => r.status === "Rejected").length,
+    };
+
+    res.json({ reports, stats });
+  });
+});
+
+// GET /api/reports/all  – Public summary for map/heatmap
+app.get("/api/reports/all", (req, res) => {
+  db.all(
+    `SELECT id, complaintId, issueType, location, latitude, longitude,
+            status, priority, date, visibility
+       FROM reports
+      WHERE visibility = 'public'
+      ORDER BY date DESC
+      LIMIT 100`,
+    [],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
+// GET /api/reports/:id  – Single report detail
+app.get("/api/reports/:id", requireAuth, (req, res) => {
+  const { id } = req.params;
+
+  db.get(
+    `SELECT r.*, u.fullName AS reporterName, u.email AS reporterEmail
+       FROM reports r
+       LEFT JOIN users u ON r.userId = u.id
+      WHERE r.id = ?`,
+    [id],
+    (err, report) => {
+      if (err)      return res.status(500).json({ error: err.message });
+      if (!report)  return res.status(404).json({ error: "Report not found." });
+
+      // Access checks
+      if (req.session.role !== "admin") {
+          if (report.visibility === 'private' && report.userId !== req.session.userId && report.targetBrokerId !== req.session.userId) {
+              return res.status(403).json({ error: "Forbidden." });
+          }
+      }
+
+      res.json(report);
+    }
+  );
+});
+
+// PATCH /api/reports/:id/status  – Update report status (admin only)
+app.patch("/api/reports/:id/status", requireAdmin, (req, res) => {
+  const { id }           = req.params;
+  const { status, note } = req.body;
+  const changedBy        = req.session.userId;
+
+  const validStatuses = ["Pending", "In Progress", "Resolved", "Rejected"];
+  if (!validStatuses.includes(status))
+    return res.status(400).json({ error: `Status must be one of: ${validStatuses.join(", ")}` });
+
+  // Fetch old status first
+  db.get("SELECT status FROM reports WHERE id = ?", [id], (err, report) => {
+    if (err)     return res.status(500).json({ error: err.message });
+    if (!report) return res.status(404).json({ error: "Report not found." });
+
+    const oldStatus  = report.status;
+    const resolvedAt = status === "Resolved" ? new Date().toISOString() : null;
+
+    db.run(
+      `UPDATE reports
+          SET status = ?, resolvedAt = COALESCE(?, resolvedAt)
+        WHERE id = ?`,
+      [status, resolvedAt, id],
+      function (err) {
+        if (err) return res.status(500).json({ error: err.message });
+
+        // Log to status_history
+        db.run(
+          `INSERT INTO status_history (reportId, changedBy, oldStatus, newStatus, note)
+           VALUES (?, ?, ?, ?, ?)`,
+          [id, changedBy, oldStatus, status, note || null]
+        );
+
+        res.json({ message: `Status updated to "${status}".`, oldStatus, newStatus: status });
+      }
+    );
+  });
+});
+
+// =============================================================================
+// COMMENT ROUTES
+// =============================================================================
+
+// GET /api/reports/:id/comments  – Get all comments for a report
+app.get("/api/reports/:id/comments", requireAuth, (req, res) => {
+  const { id } = req.params;
+
+  db.all(
+    `SELECT c.id, c.comment, c.createdAt,
+            u.id AS userId, u.fullName, u.role, u.avatarUrl
+       FROM comments c
+       JOIN users u ON c.userId = u.id
+      WHERE c.reportId = ?
+      ORDER BY c.createdAt ASC`,
+    [id],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
+// POST /api/reports/:id/comments  – Post a comment on a report
+app.post("/api/reports/:id/comments", requireAuth, (req, res) => {
+  const { id }      = req.params;
+  const { comment } = req.body;
+  const userId      = req.session.userId;
+
+  if (!comment || !comment.trim())
+    return res.status(400).json({ error: "Comment cannot be empty." });
+
+  // Make sure report exists
+  db.get("SELECT id FROM reports WHERE id = ?", [id], (err, report) => {
+    if (err)     return res.status(500).json({ error: err.message });
+    if (!report) return res.status(404).json({ error: "Report not found." });
+
+    db.run(
+      `INSERT INTO comments (reportId, userId, comment) VALUES (?, ?, ?)`,
+      [id, userId, comment.trim()],
+      function (err) {
+        if (err) return res.status(500).json({ error: err.message });
+        res.status(201).json({ message: "Comment posted.", commentId: this.lastID });
+      }
+    );
+  });
+});
+
+// DELETE /api/comments/:commentId  – Delete own comment (or admin deletes any)
+app.delete("/api/comments/:commentId", requireAuth, (req, res) => {
+  const { commentId } = req.params;
+  const userId        = req.session.userId;
+  const role          = req.session.role;
+
+  db.get("SELECT * FROM comments WHERE id = ?", [commentId], (err, comment) => {
+    if (err)      return res.status(500).json({ error: err.message });
+    if (!comment) return res.status(404).json({ error: "Comment not found." });
+
+    if (role !== "admin" && comment.userId !== userId)
+      return res.status(403).json({ error: "Cannot delete another user's comment." });
+
+    db.run("DELETE FROM comments WHERE id = ?", [commentId], (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ message: "Comment deleted." });
+    });
+  });
+});
+
+// =============================================================================
+// STATUS HISTORY ROUTES
+// =============================================================================
+
+// GET /api/reports/:id/history  – Get the full status audit trail for a report
+app.get("/api/reports/:id/history", requireAuth, (req, res) => {
+  const { id } = req.params;
+
+  db.all(
+    `SELECT h.id, h.oldStatus, h.newStatus, h.note, h.changedAt,
+            u.id AS changedById, u.fullName AS changedByName, u.role AS changedByRole
+       FROM status_history h
+       JOIN users u ON h.changedBy = u.id
+      WHERE h.reportId = ?
+      ORDER BY h.changedAt ASC`,
+    [id],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
+// =============================================================================
+// USER / PROFILE ROUTES
+// =============================================================================
+
+// GET /api/users/me  – Full profile of the logged-in user
+app.get("/api/users/me", requireAuth, (req, res) => {
+  db.get(
+    `SELECT id, fullName, email, phone, city, role, avatarUrl, createdAt
+       FROM users WHERE id = ?`,
+    [req.session.userId],
+    (err, user) => {
+      if (err)  return res.status(500).json({ error: err.message });
+      if (!user) return res.status(404).json({ error: "User not found." });
+      res.json(user);
+    }
+  );
+});
+
+// PATCH /api/users/me  – Update profile fields
+app.patch("/api/users/me", requireAuth, (req, res) => {
+  const { fullName, phone, city, avatarUrl } = req.body;
+  const userId = req.session.userId;
+
+  db.run(
+    `UPDATE users
+        SET fullName  = COALESCE(?, fullName),
+            phone     = COALESCE(?, phone),
+            city      = COALESCE(?, city),
+            avatarUrl = COALESCE(?, avatarUrl)
+      WHERE id = ?`,
+    [fullName || null, phone || null, city || null, avatarUrl || null, userId],
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      if (fullName) req.session.fullName = fullName;
+      res.json({ message: "Profile updated." });
+    }
+  );
+});
+
+// DELETE /api/users/me  – Delete account
+app.delete("/api/users/me", requireAuth, (req, res) => {
+  const userId = req.session.userId;
+  
+  // Delete the user from database
+  db.run("DELETE FROM users WHERE id = ?", [userId], function(err) {
+    if (err) return res.status(500).json({ error: err.message });
+    
+    // Destroy the session so they are logged out
+    req.session.destroy((err) => {
+      if (err) return res.status(500).json({ error: "Could not log out after deletion." });
+      res.json({ message: "Account deleted successfully." });
+    });
+  });
+});
+
+// GET /api/admin/stats  – Dashboard stats (admin only)
+app.get("/api/admin/stats", requireAdmin, (req, res) => {
+  db.get(
+    `SELECT
+       COUNT(*)                                             AS totalReports,
+       SUM(CASE WHEN status = 'Pending'     THEN 1 ELSE 0 END) AS pending,
+       SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS inProgress,
+       SUM(CASE WHEN status = 'Resolved'    THEN 1 ELSE 0 END) AS resolved,
+       SUM(CASE WHEN status = 'Rejected'    THEN 1 ELSE 0 END) AS rejected
+     FROM reports`,
+    [],
+    (err, stats) => {
+      if (err) return res.status(500).json({ error: err.message });
+
+      db.get("SELECT COUNT(*) AS totalUsers FROM users", [], (err, users) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ ...stats, totalUsers: users.totalUsers });
+      });
+    }
+  );
+});
+
+// GET /api/stats/public  – Public statistics for homepage
+app.get("/api/stats/public", (req, res) => {
+  db.get(
+    `SELECT
+       COUNT(*)                                             AS totalReports,
+       SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolvedCount
+     FROM reports`,
+    [],
+    (err, stats) => {
+      if (err) return res.status(500).json({ error: err.message });
+      db.get("SELECT COUNT(*) AS totalUsers FROM users", [], (err, u) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({
+          totalReports: stats?.totalReports || 0,
+          resolvedCount: stats?.resolvedCount || 0,
+          totalUsers: u?.totalUsers || 0
+        });
+      });
+    }
+  );
+});
+
+// GET /api/admin/users  – List all users (admin only)
+app.get("/api/admin/users", requireAdmin, (req, res) => {
+  db.all(
+    `SELECT id, fullName, email, phone, city, role, createdAt, accountStatus
+       FROM users
+      ORDER BY createdAt DESC`,
+    [],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
+// PATCH /api/admin/users/:id/status  – Change user status (admin only)
+app.patch("/api/admin/users/:id/status", requireAdmin, (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+  if (!['active', 'suspended', 'deactivated'].includes(status)) return res.status(400).json({ error: "Invalid status." });
+
+  // Prevent admin from deactivating themselves
+  if (parseInt(id) === req.session.userId) {
+    return res.status(400).json({ error: "You cannot change your own account status." });
+  }
+
+  db.run("UPDATE users SET accountStatus = ? WHERE id = ?", [status, id], function(err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ message: "Account status updated to " + status });
+  });
+});
+
+// DELETE /api/admin/users/:id  – Delete user (admin only)
+app.delete("/api/admin/users/:id", requireAdmin, (req, res) => {
+  const { id } = req.params;
+
+  // Prevent admin from deleting themselves
+  if (parseInt(id) === req.session.userId) {
+    return res.status(400).json({ error: "You cannot delete your own account." });
+  }
+
+  db.run("DELETE FROM users WHERE id = ?", [id], function(err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ message: "Account permanently deleted." });
+  });
+});
+
+// =============================================================================
+// PROPERTIES (BROKER & CITIZEN)
+// =============================================================================
+
+// GET /api/properties/public - Publicly visible vacant properties
+app.get("/api/properties/public", (req, res) => {
+    db.all(
+        `SELECT p.*, u.fullName as brokerName, u.email as brokerEmail, u.phone as brokerPhone 
+         FROM properties p 
+         JOIN users u ON p.brokerId = u.id 
+         WHERE p.status = 'vacant' 
+         ORDER BY p.createdAt DESC`,
+        [],
+        (err, rows) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json(rows);
+        }
+    );
+});
+
+// GET /api/properties - Fetch properties (all vacant for citizen, owned for broker)
+app.get("/api/properties", requireAuth, (req, res) => {
+  const role = req.userRole;
+
+  if (role === 'admin') {
+      return res.status(403).json({ error: "Admins cannot browse properties." });
+  }
+
+  if (role === 'broker') {
+      // Brokers see all their own properties, including occupied ones
+      db.all(
+          `SELECT * FROM properties WHERE brokerId = ? ORDER BY createdAt DESC`,
+          [req.session.userId],
+          (err, rows) => {
+              if (err) return res.status(500).json({ error: err.message });
+              res.json(rows);
+          }
+      );
+  } else {
+      // Citizens see all vacant properties, along with broker contact info
+      db.all(
+          `SELECT p.*, u.fullName as brokerName, u.email as brokerEmail, u.phone as brokerPhone 
+           FROM properties p 
+           JOIN users u ON p.brokerId = u.id 
+           WHERE p.status = 'vacant' 
+           ORDER BY p.createdAt DESC`,
+          [],
+          (err, rows) => {
+              if (err) return res.status(500).json({ error: err.message });
+              res.json(rows);
+          }
+      );
+  }
+});
+
+// POST /api/properties - Create a listing (broker only)
+app.post("/api/properties", requireAuth, (req, res) => {
+  if (req.userRole !== 'broker') return res.status(403).json({ error: "Only brokers can list properties." });
+  const { title, description, price, location, city, bedrooms, imageUrl, remarks, status } = req.body;
+  if (!title || !price || !location) return res.status(400).json({ error: "Title, price, and location are required." });
+
+  db.run(
+      `INSERT INTO properties (brokerId, title, description, price, location, city, bedrooms, imageUrl, remarks, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+          req.session.userId, 
+          title, 
+          description || null, 
+          price, 
+          location, 
+          city || null, 
+          bedrooms || 1, 
+          imageUrl || null,
+          remarks || null,
+          status || 'vacant'
+      ],
+      function (err) {
+          if (err) return res.status(500).json({ error: err.message });
+          res.status(201).json({ message: "Property listed successfully.", id: this.lastID });
+      }
+  );
+});
+
+// PATCH /api/properties/:id/status - Update status (broker only)
+app.patch("/api/properties/:id/status", requireAuth, (req, res) => {
+  if (req.userRole !== 'broker') return res.status(403).json({ error: "Access denied." });
+  const { status } = req.body;
+  const validStatuses = ['vacant', 'occupied', 'rented', 'maintenance'];
+  if (!validStatuses.includes(status)) return res.status(400).json({ error: "Invalid status. Allowed: " + validStatuses.join(', ') });
+
+  db.run(
+      `UPDATE properties SET status = ? WHERE id = ? AND brokerId = ?`,
+      [status, req.params.id, req.session.userId],
+      function (err) {
+          if (err) return res.status(500).json({ error: err.message });
+          if (this.changes === 0) return res.status(404).json({ error: "Property not found or unauthorized." });
+          res.json({ message: "Property marked as " + status });
+      }
+  );
+});
+
+// PATCH /api/properties/:id - Edit a property's details (broker only)
+app.patch("/api/properties/:id", requireAuth, (req, res) => {
+  if (req.userRole !== 'broker') return res.status(403).json({ error: "Access denied." });
+
+  const { title, description, price, location, city, bedrooms, imageUrl, remarks, status } = req.body;
+
+  // At least one field must be provided
+  if (!title && !description && price === undefined && !location && !city && bedrooms === undefined && imageUrl === undefined && remarks === undefined && !status) {
+    return res.status(400).json({ error: "No fields provided to update." });
+  }
+
+  // Validate price if provided
+  if (price !== undefined && (isNaN(price) || Number(price) <= 0)) {
+    return res.status(400).json({ error: "Price must be a positive number." });
+  }
+
+  const validStatuses = ['vacant', 'occupied', 'rented', 'maintenance'];
+  if (status && !validStatuses.includes(status)) {
+      return res.status(400).json({ error: "Invalid status." });
+  }
+
+  db.run(
+    `UPDATE properties
+        SET title       = COALESCE(?, title),
+            description = COALESCE(?, description),
+            price       = COALESCE(?, price),
+            location    = COALESCE(?, location),
+            city        = COALESCE(?, city),
+            bedrooms    = COALESCE(?, bedrooms),
+            imageUrl    = COALESCE(?, imageUrl),
+            remarks     = COALESCE(?, remarks),
+            status      = COALESCE(?, status)
+      WHERE id = ? AND brokerId = ?`,
+    [
+      title || null,
+      description || null,
+      price !== undefined ? Number(price) : null,
+      location || null,
+      city || null,
+      bedrooms !== undefined ? Number(bedrooms) : null,
+      imageUrl !== undefined ? (imageUrl || null) : null,
+      remarks !== undefined ? (remarks || null) : null,
+      status || null,
+      req.params.id,
+      req.session.userId,
+    ],
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      if (this.changes === 0) return res.status(404).json({ error: "Property not found or unauthorized." });
+      res.json({ message: "Property updated successfully." });
+    }
+  );
+});
+
+// DELETE /api/properties/:id - Delete a property (broker only)
+app.delete("/api/properties/:id", requireAuth, (req, res) => {
+  if (req.userRole !== 'broker') return res.status(403).json({ error: "Access denied." });
+  
+  db.run(
+      `DELETE FROM properties WHERE id = ? AND brokerId = ?`,
+      [req.params.id, req.session.userId],
+      function (err) {
+          if (err) return res.status(500).json({ error: err.message });
+          if (this.changes === 0) return res.status(404).json({ error: "Property not found or unauthorized." });
+          res.json({ message: "Property deleted." });
+      }
+  );
+});
+
+// =============================================================================
+// START SERVER
+// =============================================================================
+// POST /api/ai/draft
+app.post("/api/ai/draft", (req, res) => {
+  const { input } = req.body;
+  if (!input) return res.status(400).json({ error: "Input is required." });
+
+  const inputLower = input.toLowerCase();
+  let category = "General";
+  let priority = "Medium";
+  let formalText = input;
+
+  // High-fidelity keyword-based simulation
+  if (inputLower.includes("pothole") || inputLower.includes("road") || inputLower.includes("street") || inputLower.includes("divider")) {
+    category = "Roads";
+    priority = inputLower.includes("huge") || inputLower.includes("accident") || inputLower.includes("deep") ? "Critical" : "High";
+    formalText = `Infrastructure concern: ${input}. This road-related issue requires immediate attention to ensure commuter safety and prevent further deterioration of municipal assets.`;
+  } else if (inputLower.includes("light") || inputLower.includes("electricity") || inputLower.includes("dark") || inputLower.includes("power")) {
+     category = "Electricity";
+     priority = (inputLower.includes("spark") || inputLower.includes("pole")) ? "High" : "Medium";
+     formalText = `Utility failure (Public Lighting): ${input}. Lack of illumination or faulty electrical equipment in this area poses a safety risk to residents during night hours.`;
+  } else if (inputLower.includes("garbage") || inputLower.includes("waste") || inputLower.includes("smell") || inputLower.includes("trash")) {
+     category = "Sanitation";
+     priority = "High";
+     formalText = `Sanitation/Waste management issue: ${input}. The accumulation of waste or neglect in sanitation services is creating an unhygienic environment and potential health hazards.`;
+  } else if (inputLower.includes("water") || inputLower.includes("leak") || inputLower.includes("pipe") || inputLower.includes("drain")) {
+     category = "Water Supply";
+     priority = "High";
+     formalText = `Municipal utility failure (Water/Sewage): ${input}. A potential pipe burst or drainage blockage has been identified, requiring urgent intervention to prevent resource loss and localized flooding.`;
+  }
+
+  if (inputLower.includes("emergency") || inputLower.includes("dangerous") || inputLower.includes("injury") || inputLower.includes("blocked")) {
+    priority = "Critical";
+  }
+
+  res.json({
+    description: formalText,
+    category: category,
+    priority: priority
+  });
+});
+
+// GET /api/reports/public - Map-friendly public reports
+app.get("/api/reports/public", (req, res) => {
+  db.all(
+    `SELECT id, issueType, latitude, longitude, status, date AS createdAt FROM reports WHERE latitude IS NOT NULL AND latitude != '' AND visibility = 'public' ORDER BY date DESC LIMIT 200`,
+    [],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
+// Global Error Handler to catch any unhandled express errors instead of crashing
+app.use((err, req, res, next) => {
+  console.error("Unhandled Server Error:", err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: "An unexpected error occurred on the server.", message: err.message });
+  }
+});
+
+// Process-level crash prevention to keep server alive
+process.on('uncaughtException', (err) => {
+  console.error("CRITICAL: Uncaught Exception:", err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error("CRITICAL: Unhandled Rejection at:", promise, "reason:", reason);
+});
+
+app.listen(PORT, () => {
+  console.log(`🚀 FixMyStreet server running at http://localhost:${PORT}`);
+});

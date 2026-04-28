@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign Up - FixMyStreet</title>
+    <meta name="description" content="Create your FixMyStreet account to start reporting civic issues in your community.">
+    <!-- PWA Config -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#2563eb">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            200: '#bfdbfe',
+                            300: '#93c5fd',
+                            400: '#60a5fa',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            800: '#1e40af',
+                            900: '#1e3a8a',
+                            950: '#172554',
+                        },
+                        accent: {
+                            500: '#10b981',
+                        }
+                    },
+                    animation: {
+                        'float': 'float 6s ease-in-out infinite',
+                        'float-delayed': 'float 8s ease-in-out infinite 2s',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .bg-grid-slate-100 {
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='32' height='32' fill='none' stroke='%23f1f5f9'%3e%3cpath d='M0 .5H31.5V32'/%3e%3c/svg%3e");
+        }
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-20px); }
+            100% { transform: translateY(0px); }
+        }
+        /* Shake animation for error */
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="font-sans text-slate-600 bg-slate-50 antialiased selection:bg-brand-200 selection:text-brand-900 min-h-screen flex flex-col relative overflow-x-hidden">
+
+    <!-- Background Elements -->
+    <div class="fixed inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] bg-top pointer-events-none z-0"></div>
+    <div class="fixed top-0 right-0 -mr-40 -mt-40 w-[600px] h-[600px] bg-gradient-to-b from-brand-100 to-transparent rounded-full opacity-40 blur-3xl animate-float pointer-events-none z-0"></div>
+    <div class="fixed bottom-0 left-0 -ml-40 -mb-40 w-[500px] h-[500px] bg-gradient-to-t from-purple-100 to-transparent rounded-full opacity-40 blur-3xl animate-float-delayed pointer-events-none z-0"></div>
+
+    <!-- Navigation -->
+    <nav class="absolute w-full z-50 pt-6 px-6">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <a href="index.html" class="flex items-center gap-3 group cursor-pointer">
+                <div class="bg-white text-brand-600 w-10 h-10 rounded-xl flex items-center justify-center shadow-lg shadow-brand-900/10 group-hover:scale-110 transition duration-300">
+                    <i class="fa-solid fa-city text-lg"></i>
+                </div>
+                <span class="font-extrabold text-2xl text-slate-900 tracking-tight">FixMy<span class="text-brand-600">Street</span></span>
+            </a>
+            <a href="index.html" class="hidden sm:flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-brand-600 transition-colors">
+                <i class="fa-solid fa-arrow-left"></i> Back to Home
+            </a>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="flex-grow flex items-center justify-center relative z-10 py-20 px-4">
+        <div class="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-0 bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100">
+            
+            <!-- Left Side: Form -->
+            <div class="p-8 sm:p-12 lg:p-16">
+                <div class="mb-6">
+                    <h1 class="text-3xl font-bold text-slate-900 mb-2">Create Account</h1>
+                    <p class="text-slate-500">Join your community to report issues and track progress.</p>
+                </div>
+
+
+
+                <form id="signupForm" class="space-y-4">
+                    
+                    <!-- Role Selection Label -->
+                    <div class="space-y-1 mb-2">
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-widest px-1">What best describes you?</label>
+                    </div>
+
+                    <!-- Role Selection Cards -->
+                    <input type="hidden" name="role" id="roleInput" value="citizen">
+                    <div class="grid grid-cols-2 gap-4 mb-6">
+                        <!-- Citizen Card -->
+                        <div id="cardCitizen" class="group/role cursor-pointer border-2 border-brand-500 bg-brand-50 rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-all hover:border-brand-600 shadow-sm" onclick="selectRole('citizen')">
+                            <div class="w-12 h-12 rounded-xl bg-brand-600 text-white flex items-center justify-center mb-3 shadow-lg group-hover/role:scale-110 transition-transform">
+                                <i class="fa-solid fa-user-group"></i>
+                            </div>
+                            <h3 class="font-bold text-slate-900 text-sm">Citizen</h3>
+                            <p class="text-[10px] text-slate-500 mt-1 leading-tight">Report issues & browse flats</p>
+                        </div>
+
+                        <!-- Broker Card -->
+                        <div id="cardBroker" class="group/role cursor-pointer border-2 border-slate-200 bg-white rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50 opacity-70 hover:opacity-100" onclick="selectRole('broker')">
+                            <div class="w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3 group-hover/role:scale-110 transition-transform" id="iconBoxBroker">
+                                <i class="fa-solid fa-briefcase"></i>
+                            </div>
+                            <h3 class="font-bold text-slate-900 text-sm">Broker</h3>
+                            <p class="text-[10px] text-slate-500 mt-1 leading-tight">Manage & list your properties</p>
+                        </div>
+                    </div>
+                    
+                    <script>
+                        function selectRole(role) {
+                            const input = document.getElementById('roleInput');
+                            const cardC = document.getElementById('cardCitizen');
+                            const cardB = document.getElementById('cardBroker');
+                            const boxB = document.getElementById('iconBoxBroker');
+                            const boxC = cardC.querySelector('div');
+                            
+                            input.value = role;
+                            
+                            if (role === 'citizen') {
+                                // Select Citizen
+                                cardC.className = "group/role cursor-pointer border-2 border-brand-500 bg-brand-50 rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-all shadow-sm";
+                                boxC.className = "w-12 h-12 rounded-xl bg-brand-600 text-white flex items-center justify-center mb-3 shadow-lg group-hover/role:scale-110 transition-transform";
+                                
+                                // De-select Broker
+                                cardB.className = "group/role cursor-pointer border-2 border-slate-200 bg-white rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50 opacity-70 hover:opacity-100";
+                                boxB.className = "w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3 group-hover/role:scale-110 transition-transform";
+                            } else {
+                                // Select Broker
+                                cardB.className = "group/role cursor-pointer border-2 border-brand-600 bg-brand-50 rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-all shadow-sm";
+                                boxB.className = "w-12 h-12 rounded-xl bg-brand-600 text-white flex items-center justify-center mb-3 shadow-lg group-hover/role:scale-110 transition-transform";
+                                
+                                // De-select Citizen
+                                cardC.className = "group/role cursor-pointer border-2 border-slate-200 bg-white rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50 opacity-70 hover:opacity-100";
+                                boxC.className = "w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3 group-hover/role:scale-110 transition-transform";
+                            }
+                        }
+                    </script>
+
+                    <!-- Name Fields -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="space-y-1">
+                            <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">First Name</label>
+                            <input type="text" id="firstName" required class="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-medium">
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Last Name</label>
+                            <input type="text" id="lastName" required class="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-medium">
+                        </div>
+                    </div>
+
+                    <!-- Email -->
+                    <div class="space-y-1">
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Email Address</label>
+                        <div class="relative">
+                            <i class="fa-regular fa-envelope absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <input type="email" id="email" required class="w-full pl-11 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-medium">
+                        </div>
+                    </div>
+
+                    <!-- Phone Number -->
+                    <div class="space-y-1">
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Mobile Number</label>
+                        <div class="relative">
+                             <i class="fa-solid fa-phone absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                             <input type="tel" id="phoneNumber" placeholder="9876543210" required pattern="[0-9]{10}" class="w-full pl-11 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-medium">
+                        </div>
+                    </div>
+
+                    <!-- Passwords -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="space-y-1">
+                            <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Password</label>
+                            <div class="relative">
+                                <i class="fa-solid fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                                <input type="password" id="password" required minlength="6" class="w-full pl-11 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-medium">
+                            </div>
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Confirm Password</label>
+                            <div class="relative">
+                                <i class="fa-solid fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                                <input type="password" id="confirmPassword" required class="w-full pl-11 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-medium">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Error message – placed here so it's always visible -->
+                    <div id="errorMessage" class="hidden p-3 bg-red-50 text-red-600 rounded-xl text-sm font-semibold border border-red-200 flex items-center gap-2">
+                        <i class="fa-solid fa-circle-exclamation flex-shrink-0"></i>
+                        <span id="errorText"></span>
+                    </div>
+
+                    <!-- City -->
+                    <div class="space-y-1">
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Municipality / City</label>
+                        <div class="relative">
+                            <i class="fa-solid fa-location-dot absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <select id="city" class="w-full pl-11 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-medium appearance-none cursor-pointer">
+                                <option value="Chandigarh">Chandigarh</option>
+                                <option value="Mumbai">Mumbai</option>
+                                <option value="Delhi">Delhi</option>
+                                <option value="Bangalore">Bangalore</option>
+                            </select>
+                            <i class="fa-solid fa-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none"></i>
+                        </div>
+                    </div>
+
+                    <button type="submit" id="submitBtn" class="w-full py-4 rounded-xl bg-brand-600 text-white font-bold shadow-lg shadow-brand-500/30 hover:bg-brand-700 hover:shadow-xl hover:shadow-brand-500/50 transition-all duration-300 transform hover:-translate-y-1 flex items-center justify-center gap-2">
+                        <span>Continue</span>
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </form>
+
+                <!-- Step 2: OTP Verification -->
+                <form id="otpForm" class="space-y-4 hidden">
+                    <div class="text-center mb-6">
+                        <div class="w-16 h-16 bg-brand-100 text-brand-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner">
+                            <i class="fa-solid fa-envelope-open-text text-2xl"></i>
+                        </div>
+                        <p class="text-slate-500 text-sm">We've sent a 6-digit code to <br><span id="userEmailDisplay" class="font-bold text-slate-700"></span></p>
+                    </div>
+
+                    <div class="space-y-1">
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Authentication Code</label>
+                        <div class="relative">
+                            <i class="fa-solid fa-key absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <input type="text" id="otpCode" placeholder="Enter 6-digit code" required pattern="[0-9]{6}" maxlength="6" class="w-full pl-11 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all text-slate-900 font-bold text-center tracking-[0.5em] text-lg">
+                        </div>
+                    </div>
+
+                    <button type="submit" id="verifyBtn" class="w-full py-4 rounded-xl bg-brand-600 text-white font-bold shadow-lg shadow-brand-500/30 hover:bg-brand-700 hover:shadow-xl hover:shadow-brand-500/50 transition-all duration-300 transform hover:-translate-y-1 flex items-center justify-center gap-2">
+                        <span>Verify Account</span>
+                        <i class="fa-solid fa-check-circle"></i>
+                    </button>
+
+                    <p class="text-center mt-4 text-sm text-slate-500">
+                        Didn't receive the code? 
+                        <button type="button" id="resendOtpBtn" class="text-brand-600 font-bold hover:underline disabled:text-slate-400 disabled:no-underline" disabled>
+                            Resend in <span id="resendTimer">60</span>s
+                        </button>
+                    </p>
+                </form>
+
+                <p class="mt-6 text-center text-slate-500">
+                    Already a member? <a href="login.html" class="text-brand-600 font-bold hover:underline">Log In</a>
+                </p>
+            </div>
+
+            <!-- Right Side: Visual -->
+            <div class="hidden lg:block relative bg-brand-600 overflow-hidden">
+                <div class="absolute inset-0 bg-gradient-to-br from-brand-600/90 to-brand-900/90"></div>
+                <div class="relative h-full flex flex-col justify-between p-16 text-white">
+                    <div>
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-semibold mb-6">
+                            <span class="w-2 h-2 rounded-full bg-accent-500"></span> Live Community
+                        </div>
+                        <h2 class="text-4xl font-bold leading-tight mb-4">Be the change you want to see.</h2>
+                        <p class="text-brand-100 text-lg leading-relaxed">Join active citizens improving their neighborhoods one report at a time.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const signupForm      = document.getElementById('signupForm');
+        const otpForm         = document.getElementById('otpForm');
+        const submitBtn       = document.getElementById('submitBtn');
+        const errorMsg        = document.getElementById('errorMessage');
+        const errorText       = document.getElementById('errorText');
+        const confirmPassEl   = document.getElementById('confirmPassword');
+        
+        // OTP Elements
+        const userEmailDisplay = document.getElementById('userEmailDisplay');
+        const resendOtpBtn    = document.getElementById('resendOtpBtn');
+        const resendTimerEl   = document.getElementById('resendTimer');
+        
+        let currentUserEmail = '';
+        let resendInterval;
+
+        const showError = (msg, isSuccess = false) => {
+            errorText.textContent = msg;
+            errorMsg.classList.remove('hidden');
+            
+            if (isSuccess) {
+                errorMsg.classList.replace('bg-red-50', 'bg-green-50');
+                errorMsg.classList.replace('text-red-600', 'text-green-600');
+                errorMsg.classList.replace('border-red-200', 'border-green-200');
+            } else {
+                errorMsg.classList.replace('bg-green-50', 'bg-red-50');
+                errorMsg.classList.replace('text-green-600', 'text-red-600');
+                errorMsg.classList.replace('border-green-200', 'border-red-200');
+                errorMsg.classList.add('shake');
+                setTimeout(() => errorMsg.classList.remove('shake'), 500);
+            }
+            
+            errorMsg.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        const clearError = () => {
+            errorMsg.classList.add('hidden');
+            confirmPassEl.classList.remove('border-red-400', 'bg-red-50');
+        };
+
+        const startResendTimer = () => {
+            let timeLeft = 60;
+            resendOtpBtn.disabled = true;
+            resendTimerEl.textContent = timeLeft;
+            clearInterval(resendInterval);
+            resendInterval = setInterval(() => {
+                timeLeft--;
+                resendTimerEl.textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(resendInterval);
+                    resendOtpBtn.disabled = false;
+                    resendOtpBtn.innerHTML = 'Resend Code Now';
+                }
+            }, 1000);
+        };
+
+        resendOtpBtn.addEventListener('click', async () => {
+            resendOtpBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Sending...';
+            resendOtpBtn.disabled = true;
+            try {
+                const response = await fetch('/api/auth/resend-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: currentUserEmail })
+                });
+                const data = await response.json();
+                if(response.ok) {
+                    showError(data.message || 'OTP resent successfully!', true);
+                } else {
+                    showError(data.error);
+                }
+            } catch (err) {
+                showError('Error resending OTP.');
+            }
+            startResendTimer();
+        });
+
+        // Clear error when user starts retyping confirm password
+        confirmPassEl.addEventListener('input', clearError);
+
+        signupForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            clearError();
+
+            const firstName       = document.getElementById('firstName').value.trim();
+            const lastName        = document.getElementById('lastName').value.trim();
+            const email           = document.getElementById('email').value.trim();
+            const phone           = document.getElementById('phoneNumber').value.trim();
+            const password        = document.getElementById('password').value;
+            const confirmPassword = confirmPassEl.value;
+            const city            = document.getElementById('city').value;
+            const role            = document.querySelector('input[name="role"]').value;
+
+            // Validate passwords match
+            if (password !== confirmPassword) {
+                confirmPassEl.classList.add('border-red-400', 'bg-red-50');
+                showError('Passwords do not match. Please re-enter your confirm password.');
+                confirmPassEl.focus();
+                return;
+            }
+
+            // Validate minimum length
+            if (password.length < 6) {
+                showError('Password must be at least 6 characters long.');
+                return;
+            }
+
+            const fullName = `${firstName} ${lastName}`;
+
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Processing...';
+
+            try {
+                const response = await fetch('/api/auth/signup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fullName, email, phone, password, city, role })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.requiresOtp) {
+                    currentUserEmail = email;
+                    userEmailDisplay.textContent = email;
+                    
+                    // Show OTP Form with explicit ID updates for testing
+                    signupForm.classList.add('hidden');
+                    otpForm.classList.remove('hidden');
+                    const mainTitle = document.querySelector('h1');
+                    if (mainTitle) mainTitle.textContent = 'Email Verification';
+                    const mainSubtitle = document.querySelector('h1 + p');
+                    if (mainSubtitle) mainSubtitle.textContent = 'Protecting your community starts with verifying your identity.';
+                    
+                    startResendTimer();
+                    clearError();
+                } else {
+                    showError(data.error || 'Signup failed. Please try again.');
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<span>Continue</span> <i class="fa-solid fa-arrow-right"></i>';
+                }
+            } catch (err) {
+                showError('Cannot connect to server. Make sure the server is running at http://localhost:3000');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<span>Continue</span> <i class="fa-solid fa-arrow-right"></i>';
+            }
+        });
+
+        // OTP Form Handling
+        otpForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            clearError();
+
+            const otp = document.getElementById('otpCode').value.trim();
+            const verifyBtn = document.getElementById('verifyBtn');
+            
+            verifyBtn.disabled = true;
+            verifyBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Verifying...';
+
+            try {
+                const response = await fetch('/api/auth/verify-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: currentUserEmail, otp })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    verifyBtn.classList.replace('bg-brand-600', 'bg-green-500');
+                    verifyBtn.innerHTML = '<i class="fa-solid fa-check"></i> Account Verified!';
+                    window.location.href = data.redirect || 'dashboard.html';
+                } else {
+                    showError(data.error || 'Invalid or expired OTP code.');
+                    verifyBtn.disabled = false;
+                    verifyBtn.innerHTML = '<span>Verify Account</span> <i class="fa-solid fa-check-circle"></i>';
+                }
+            } catch (err) {
+                showError('Cannot connect to server.');
+                verifyBtn.disabled = false;
+                verifyBtn.innerHTML = '<span>Verify Account</span> <i class="fa-solid fa-check-circle"></i>';
+            }
+        });
+    </script>
+    <!-- PWA Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('ServiceWorker registration failed: ', err));
+            });
+        }
+    </script>
+</body>
+</html>

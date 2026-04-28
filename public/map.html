@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Impact Map - FixMyStreet</title>
+    <meta name="description" content="View all civic reports and their resolution status on the FixMyStreet interactive impact map.">
+    <!-- PWA Config -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#2563eb">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Leaflet Heat plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+                    colors: {
+                        brand: { 50:'#eff6ff', 100:'#dbeafe', 200:'#bfdbfe', 300:'#93c5fd', 400:'#60a5fa', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8', 800:'#1e40af', 900:'#1e3a8a', 950:'#172554' },
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        #map { height: calc(100vh - 80px); width: 100%; z-index: 10; background: #0f172a; }
+        .map-card { backdrop-blur-md bg-white/90 border border-slate-200 shadow-2xl; }
+        .dark .map-card { bg-slate-900/90 border-slate-800 text-white; }
+        .custom-popup .leaflet-popup-content-wrapper { border-radius: 1rem; padding: 0.5rem; border: none; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        .status-pill { font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 2px 8px; border-radius: 9999px; }
+        
+        .map-controls { position: absolute; top: 1.5rem; right: 1.5rem; z-index: 1000; display: flex; flex-direction: column; gap: 0.75rem; }
+        .control-panel { background: white; padding: 0.5rem; border-radius: 1rem; shadow: 0 10px 30px rgba(0,0,0,0.1); border: 1px solid #e2e8f0; }
+        .theme-btn { width: 40px; h-40px rounded-lg flex items-center justify-center transition-all cursor-pointer hover:bg-slate-100; color: #64748b; }
+        .theme-btn.active { background: #3b82f6; color: white; }
+        
+        .heatmap-toggle { background: white; padding: 0.75rem 1rem; border-radius: 1rem; shadow: 0 10px 30px rgba(0,0,0,0.1); border: 1px solid #e2e8f0; display: flex; items-center gap-3 cursor-pointer select-none; }
+        .toggle-dot { width: 12px; h-12px rounded-full bg-slate-200 transition-all; }
+        .heatmap-active .toggle-dot { bg-orange-500 shadow: 0 0 10px orange; }
+    </style>
+</head>
+<body class="font-sans text-slate-600 bg-slate-50 antialiased overflow-hidden">
+
+    <!-- Navigation -->
+    <nav class="h-20 bg-brand-600 text-white flex items-center justify-between px-6 sm:px-10 shadow-lg relative z-50">
+        <div class="flex items-center gap-3 cursor-pointer" onclick="window.location.href='index.html'">
+            <div class="bg-white text-brand-600 w-10 h-10 rounded-xl flex items-center justify-center shadow-lg"><i class="fa-solid fa-city"></i></div>
+            <span class="font-bold text-xl tracking-tight">FixMyStreet <span class="text-brand-200 font-medium">Impact Map</span></span>
+        </div>
+        <div class="flex items-center gap-4" id="desktop-auth-section">
+            <a href="dashboard.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white transition font-medium">My Dashboard</a>
+            <a href="report.html" class="px-6 py-2.5 rounded-full bg-white text-brand-700 font-bold shadow-sm hover:scale-105 transition-all">Submit Report</a>
+        </div>
+    </nav>
+
+    <main class="relative">
+        <div id="map"></div>
+
+        <!-- Floating Controls -->
+        <div class="map-controls">
+            <!-- Theme Switcher -->
+            <div class="control-panel flex flex-col gap-1">
+                <div id="themeLight" class="theme-btn active" onclick="setTheme('light')" title="Light Mode">
+                    <i class="fa-solid fa-sun"></i>
+                </div>
+                <div id="themeDark" class="theme-btn" onclick="setTheme('dark')" title="Dark Mode">
+                    <i class="fa-solid fa-moon"></i>
+                </div>
+            </div>
+
+            <!-- Heatmap Toggle -->
+            <div id="heatmapToggle" class="heatmap-toggle hover:bg-slate-50 transition-all" onclick="toggleHeatmap()">
+                <div class="toggle-dot"></div>
+                <span class="text-xs font-bold text-slate-700">Heatmap</span>
+            </div>
+        </div>
+
+        <!-- Sidebar / Legend -->
+        <div class="absolute top-6 left-6 z-[1000] w-72 space-y-4 hidden md:block">
+            <div class="map-card p-6 rounded-[2rem]">
+                <h2 class="text-xl font-black text-slate-900 mb-2 tracking-tight">Community Issues</h2>
+                <p class="text-slate-500 text-xs mb-6 font-medium">Visualizing live reports and resolution progress across the city.</p>
+                
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between text-xs font-bold">
+                        <span class="text-slate-400">Total Reports</span>
+                        <span id="totalCount" class="text-slate-900">...</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs font-bold">
+                        <span class="text-slate-400">Resolved Today</span>
+                        <span class="text-green-600">12</span>
+                    </div>
+                </div>
+                
+                <hr class="my-6 border-slate-100">
+                
+                <div class="space-y-4">
+                    <div class="flex items-center gap-3">
+                        <div class="w-3 h-3 rounded-full bg-red-500 shadow-sm shadow-red-500/40"></div>
+                        <span class="text-xs font-bold text-slate-700">Open Issues</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="w-3 h-3 rounded-full bg-blue-500 shadow-sm shadow-blue-500/40"></div>
+                        <span class="text-xs font-bold text-slate-700">In Progress</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="w-3 h-3 rounded-full bg-green-500 shadow-sm shadow-green-500/40"></div>
+                        <span class="text-xs font-bold text-slate-700">Resolved</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="map-card p-5 rounded-2xl flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-green-100 text-green-600 flex items-center justify-center"><i class="fa-solid fa-leaf"></i></div>
+                    <div>
+                        <p class="text-[10px] uppercase font-black text-slate-400 leading-none mb-1">Eco-Impact</p>
+                        <p class="text-sm font-bold text-slate-800 leading-none">High</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="header.js"></script>
+    <script>
+        let map;
+        let heatmapLayer;
+        let markerLayer = L.layerGroup();
+        let activeTheme = 'light';
+        let lightTiles, darkTiles;
+        let reportsData = [];
+
+        function init() {
+            map = L.map('map', { zoomControl: false }).setView([19.0760, 72.8777], 12);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            lightTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '© CartoDB'
+            }).addTo(map);
+
+            darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '© CartoDB'
+            });
+
+            markerLayer.addTo(map);
+            loadImpactPoints();
+        }
+
+        function setTheme(theme) {
+            if (theme === activeTheme) return;
+            if (theme === 'light') {
+                map.removeLayer(darkTiles);
+                map.addLayer(lightTiles);
+                document.getElementById('themeLight').classList.add('active');
+                document.getElementById('themeDark').classList.remove('active');
+                document.body.classList.remove('dark');
+            } else {
+                map.removeLayer(lightTiles);
+                map.addLayer(darkTiles);
+                document.getElementById('themeDark').classList.add('active');
+                document.getElementById('themeLight').classList.remove('active');
+                document.body.classList.add('dark');
+            }
+            activeTheme = theme;
+        }
+
+        function toggleHeatmap() {
+            const btn = document.getElementById('heatmapToggle');
+            const isActive = btn.classList.toggle('heatmap-active');
+            
+            if (isActive) {
+                map.removeLayer(markerLayer);
+                if (!heatmapLayer) {
+                    const heatPoints = reportsData.map(r => [r.latitude, r.longitude, 0.5]);
+                    heatmapLayer = L.heatLayer(heatPoints, { radius: 25, blur: 15, maxZoom: 17 });
+                }
+                heatmapLayer.addTo(map);
+            } else {
+                map.removeLayer(heatmapLayer);
+                map.addLayer(markerLayer);
+            }
+        }
+
+        async function loadImpactPoints() {
+            try {
+                const res = await fetch('/api/reports/public');
+                const data = await res.json();
+
+                // Guard: ensure we received an array (not an error object)
+                if (!Array.isArray(data)) {
+                    console.warn('Map: Could not load reports.', data.error || 'Unknown error');
+                    document.getElementById('totalCount').textContent = '0';
+                    return;
+                }
+                reportsData = data;
+                document.getElementById('totalCount').textContent = reportsData.length;
+
+                reportsData.forEach(r => {
+                    const color = r.status === 'Resolved' ? '#10b981' : (r.status === 'In Progress' ? '#3b82f6' : '#ef4444');
+                    
+                    const marker = L.circleMarker([r.latitude, r.longitude], {
+                        radius: 8,
+                        fillColor: color,
+                        color: "#fff",
+                        weight: 2,
+                        opacity: 1,
+                        fillOpacity: 0.8
+                    }).addTo(markerLayer);
+
+                    marker.bindPopup(`
+                        <div class="p-3 custom-popup">
+                            <div class="flex items-center gap-2 mb-2">
+                                <div class="w-2 h-2 rounded-full" style="background-color: ${color}"></div>
+                                <h4 class="font-black text-slate-900 leading-none">${r.issueType}</h4>
+                            </div>
+                            <p class="text-[10px] text-slate-400 mb-3 font-bold uppercase tracking-wider">${new Date(r.createdAt).toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'})}</p>
+                            <div class="flex items-center justify-between gap-4">
+                                <span class="status-pill ${r.status === 'Resolved' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">${r.status}</span>
+                                <button onclick="window.location.href='report.html'" class="text-[10px] font-black text-brand-600 hover:underline">VIEW DETAILS</button>
+                            </div>
+                        </div>
+                    `);
+                });
+            } catch (err) {
+                console.error("Failed to load map data:", err);
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>

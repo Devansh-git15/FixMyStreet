@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Profile | FixMyStreet</title>
+    <!-- PWA Config -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#2563eb">
+    <meta name="description" content="Manage your FixMyStreet account and profile.">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+                    colors: {
+                        brand: { 50:'#eff6ff', 100:'#dbeafe', 200:'#bfdbfe', 400:'#60a5fa', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8', 800:'#1e40af', 900:'#1e3a8a' },
+                        accent: { 500:'#10b981' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .bg-grid-slate-100 { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='32' height='32' fill='none' stroke='%23f1f5f9'%3e%3cpath d='M0 .5H31.5V32'/%3e%3c/svg%3e"); }
+        @keyframes slideDown { from{opacity:0;transform:translateY(-20px)} to{opacity:1;transform:translateY(0)} }
+        .toast { animation: slideDown 0.3s ease forwards; }
+        .hover-lift { transition: transform 0.3s ease, box-shadow 0.3s ease; }
+        .hover-lift:hover { transform: translateY(-5px); box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1); }
+    </style>
+</head>
+<body class="font-sans text-slate-600 bg-slate-50 antialiased flex flex-col min-h-screen">
+
+    <!-- Toast -->
+    <div id="toast" class="fixed top-6 right-6 z-[100] hidden">
+        <div id="toastContent" class="flex items-center gap-3 px-5 py-4 rounded-2xl text-white font-semibold shadow-2xl toast">
+            <i id="toastIcon" class="fa-solid fa-circle-check"></i>
+            <span id="toastMsg"></span>
+        </div>
+    </div>
+
+    <!-- Nav -->
+    <nav id="main-navbar" class="fixed w-full z-50 bg-brand-600/95 backdrop-blur-xl border-b border-brand-700 shadow-md transition-transform duration-300">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-20">
+                <div class="flex items-center gap-3 cursor-pointer group" onclick="window.location.href='index.html'">
+                    <div class="bg-white text-brand-600 w-10 h-10 rounded-xl flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:rotate-3 transition duration-500">
+                        <i class="fa-solid fa-city text-lg"></i>
+                    </div>
+                    <div>
+                        <span class="font-extrabold text-2xl text-white tracking-tight leading-none block">FixMy<span class="text-brand-200">Street</span></span>
+                        <span class="text-[10px] uppercase tracking-widest text-brand-200 font-bold">Civic Connect</span>
+                    </div>
+                </div>
+                <div class="hidden md:flex items-center space-x-1 bg-brand-700/50 p-1.5 rounded-full border border-brand-500/30">
+                    <a href="index.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 font-medium">Home</a>
+                    <a href="properties.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 font-medium">Properties</a>
+                    <a href="dashboard.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 font-medium">Dashboard</a>
+                    <a href="report.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 font-medium">File Report</a>
+                    <a href="profile.html" class="px-5 py-2.5 rounded-full text-brand-700 font-bold bg-white shadow-sm">Profile</a>
+                </div>
+                <div class="hidden md:flex" id="desktop-auth-section">
+                     <button onclick="handleLogout()" class="px-6 py-2.5 rounded-full text-white bg-red-600 hover:bg-red-700 font-semibold shadow-lg transition-all border border-red-500">
+                        <i class="fa-solid fa-right-from-bracket mr-2"></i> Logout
+                    </button>
+                </div>
+                <div class="md:hidden">
+                    <button id="mobile-menu-btn" class="text-white p-2 bg-brand-700/50 rounded-lg border border-brand-500/30">
+                        <i class="fa-solid fa-bars text-xl"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div id="mobile-menu" class="hidden md:hidden bg-white border-t border-slate-100 absolute w-full shadow-xl">
+            <div class="px-4 pt-4 pb-6 space-y-2">
+                <a href="index.html" class="block px-4 py-3 rounded-xl text-slate-600 hover:bg-slate-50 font-medium">Home</a>
+                <a href="dashboard.html" class="block px-4 py-3 rounded-xl text-slate-600 hover:bg-slate-50 font-medium">Dashboard</a>
+                <a href="report.html" class="block px-4 py-3 rounded-xl text-slate-600 hover:bg-slate-50 font-medium">File Report</a>
+                <a href="profile.html" class="block px-4 py-3 rounded-xl font-semibold text-brand-700 bg-brand-50 border border-brand-100">Profile</a>
+                <button onclick="handleLogout()" class="block w-full text-center px-4 py-3 rounded-xl text-white bg-slate-900 font-medium mt-2">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main -->
+    <main class="flex-grow pt-28 pb-12 relative">
+        <div class="absolute inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] -z-10"></div>
+
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+
+            <!-- Page Header -->
+            <div class="mb-10">
+                <p class="text-brand-600 text-xs font-bold uppercase tracking-widest mb-2">Account</p>
+                <h1 class="text-4xl font-extrabold text-slate-900 tracking-tight">My <span class="bg-clip-text text-transparent bg-gradient-to-r from-brand-600 to-purple-600">Profile</span></h1>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+                <!-- Left: Avatar + quick info -->
+                <div class="space-y-6">
+                    <div class="bg-white rounded-3xl border border-slate-100 shadow-sm p-8 text-center hover-lift transition-all duration-300">
+                        <div class="w-24 h-24 rounded-full bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white text-4xl font-black mx-auto mb-4 shadow-lg" id="avatarInitials">?</div>
+                        <h2 id="profileName" class="text-xl font-bold text-slate-900 mb-1">Loading...</h2>
+                        <span id="profileRole" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-50 text-brand-700 text-xs font-bold border border-brand-100">
+                            <i class="fa-solid fa-user"></i> citizen
+                        </span>
+                        <div class="mt-6 pt-6 border-t border-slate-100 space-y-3 text-left">
+                            <div class="flex items-center gap-3 text-sm">
+                                <i class="fa-regular fa-envelope text-slate-400 w-4"></i>
+                                <span id="profileEmail" class="text-slate-600 font-medium truncate">–</span>
+                            </div>
+                            <div class="flex items-center gap-3 text-sm">
+                                <i class="fa-solid fa-phone text-slate-400 w-4"></i>
+                                <span id="profilePhone" class="text-slate-600 font-medium">–</span>
+                            </div>
+                            <div class="flex items-center gap-3 text-sm">
+                                <i class="fa-solid fa-location-dot text-slate-400 w-4"></i>
+                                <span id="profileCity" class="text-slate-600 font-medium">–</span>
+                            </div>
+                            <div class="flex items-center gap-3 text-sm">
+                                <i class="fa-solid fa-calendar text-slate-400 w-4"></i>
+                                <span id="profileJoined" class="text-slate-600 font-medium">–</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-3xl border border-slate-100 shadow-sm p-5 space-y-2">
+                        <a href="dashboard.html" class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition group">
+                            <div class="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center text-sm"><i class="fa-solid fa-chart-pie"></i></div>
+                            <span class="font-semibold text-slate-700 group-hover:text-brand-600 transition text-sm">Activities Overview</span>
+                        </a>
+                        <a href="dashboard.html?tab=properties" id="profilePropLink" class="hidden flex items-center gap-3 p-3 rounded-xl hover:bg-indigo-50 transition group">
+                            <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm"><i class="fa-solid fa-house-chimney"></i></div>
+                            <span class="font-semibold text-slate-700 group-hover:text-brand-600 transition text-sm">My Properties</span>
+                        </a>
+                        <a href="report.html" class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition group">
+                            <div class="w-8 h-8 rounded-lg bg-green-50 text-green-600 flex items-center justify-center text-sm"><i class="fa-solid fa-plus"></i></div>
+                            <span class="font-semibold text-slate-700 group-hover:text-brand-600 transition text-sm">File New Report</span>
+                        </a>
+                        <div class="h-px bg-slate-100 my-2"></div>
+                        <button onclick="handleLogout()" class="flex items-center gap-3 p-3 rounded-xl hover:bg-red-50 transition group w-full text-left">
+                            <div class="w-8 h-8 rounded-lg bg-red-50 text-red-500 flex items-center justify-center text-sm"><i class="fa-solid fa-right-from-bracket"></i></div>
+                            <span class="font-semibold text-slate-700 group-hover:text-red-600 transition text-sm">Sign Out</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right: Edit Form -->
+                <div class="lg:col-span-2 space-y-6">
+
+                    <div class="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+                        <div class="h-1 bg-gradient-to-r from-brand-500 to-purple-500"></div>
+                        <div class="p-8">
+                            <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-3">
+                                <span class="w-8 h-8 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center text-sm"><i class="fa-solid fa-user-pen"></i></span>
+                                Edit Profile
+                            </h3>
+                            <form id="editForm" class="space-y-5">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                                    <div class="space-y-2">
+                                        <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Full Name</label>
+                                        <input type="text" id="editName" required class="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-500 focus:bg-white transition-all">
+                                    </div>
+                                    <div class="space-y-2">
+                                        <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Phone Number</label>
+                                        <input type="tel" id="editPhone" class="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-500 focus:bg-white transition-all">
+                                    </div>
+                                </div>
+                                <div class="space-y-2">
+                                    <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">City / Municipality</label>
+                                    <div class="relative">
+                                        <select id="editCity" class="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-500 focus:bg-white transition-all appearance-none cursor-pointer">
+                                            <option value="Chandigarh">Chandigarh</option>
+                                            <option value="Delhi">Delhi</option>
+                                            <option value="Mumbai">Mumbai</option>
+                                            <option value="Bangalore">Bangalore</option>
+                                            <option value="Hyderabad">Hyderabad</option>
+                                            <option value="Chennai">Chennai</option>
+                                            <option value="Pune">Pune</option>
+                                            <option value="Kolkata">Kolkata</option>
+                                        </select>
+                                        <i class="fa-solid fa-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none"></i>
+                                    </div>
+                                </div>
+                                <div class="pt-2">
+                                    <button type="submit" id="saveBtn" class="px-8 py-3.5 rounded-xl bg-brand-600 text-white font-bold shadow-lg hover:bg-brand-700 hover:-translate-y-0.5 active:scale-95 transition-all duration-300 flex items-center gap-2.5">
+                                        <i class="fa-solid fa-floppy-disk"></i> Save Changes
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Reports Summary -->
+                    <div class="bg-white rounded-3xl border border-slate-100 shadow-sm p-8 hover-lift transition-all duration-300 group">
+                        <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-lg bg-purple-100 text-purple-600 flex items-center justify-center text-sm"><i class="fa-solid fa-chart-pie"></i></span>
+                            My Activity
+                        </h3>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                            <div class="text-center p-4 bg-slate-50 rounded-2xl">
+                                <p class="text-3xl font-black text-slate-900" id="actTotal">–</p>
+                                <p class="text-xs text-slate-400 font-semibold mt-1">Total</p>
+                            </div>
+                            <div class="text-center p-4 bg-yellow-50 rounded-2xl">
+                                <p class="text-3xl font-black text-yellow-500" id="actPending">–</p>
+                                <p class="text-xs text-slate-400 font-semibold mt-1">Pending</p>
+                            </div>
+                            <div class="text-center p-4 bg-blue-50 rounded-2xl">
+                                <p class="text-3xl font-black text-blue-500" id="actProgress">–</p>
+                                <p class="text-xs text-slate-400 font-semibold mt-1">In Progress</p>
+                            </div>
+                            <div class="text-center p-4 bg-green-50 rounded-2xl">
+                                <p class="text-3xl font-black text-green-600" id="actResolved">–</p>
+                                <p class="text-xs text-slate-400 font-semibold mt-1">Resolved</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Danger Zone -->
+                    <div class="bg-white rounded-3xl border border-red-100 shadow-sm overflow-hidden mt-6">
+                        <div class="h-1 bg-red-500"></div>
+                        <div class="p-8">
+                            <h3 class="text-lg font-bold text-red-600 mb-6 flex items-center gap-3">
+                                <span class="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center text-sm"><i class="fa-solid fa-triangle-exclamation"></i></span>
+                                Danger Zone
+                            </h3>
+                            <p class="text-sm text-slate-500 mb-5">Once you delete your account, this action cannot be undone. All your reports, comments, and profile data will be permanently deleted.</p>
+                            <button type="button" onclick="deleteAccount()" class="px-5 py-2.5 rounded-xl bg-red-50 text-red-600 font-bold border border-red-200 hover:bg-red-600 hover:text-white transition-all text-sm w-full sm:w-auto">
+                                Delete My Account
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="header.js"></script>
+    <script>
+        function showToast(msg, type = 'success') {
+            const toast   = document.getElementById('toast');
+            const content = document.getElementById('toastContent');
+            const icon    = document.getElementById('toastIcon');
+            content.className = `flex items-center gap-3 px-5 py-4 rounded-2xl text-white font-semibold shadow-2xl toast ${type === 'error' ? 'bg-red-500' : 'bg-green-500'}`;
+            icon.className    = `fa-solid ${type === 'error' ? 'fa-circle-exclamation' : 'fa-circle-check'}`;
+            document.getElementById('toastMsg').textContent = msg;
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 3500);
+        }
+
+        async function loadProfile() {
+            try {
+                const user = await authGuard({ requireLogin: true });
+                if (!user) return;
+
+                const initials = user.fullName.split(' ').map(n => n[0]).join('').slice(0,2).toUpperCase();
+                document.getElementById('avatarInitials').textContent = initials;
+                document.getElementById('profileName').textContent    = user.fullName;
+                document.getElementById('profileEmail').textContent   = user.email;
+                document.getElementById('profilePhone').textContent   = user.phone || 'Not provided';
+                document.getElementById('profileCity').textContent    = user.city  || 'Not set';
+                document.getElementById('profileJoined').textContent  = user.createdAt;
+                document.getElementById('profileRole').innerHTML      = `<i class="fa-solid ${user.role === 'admin' ? 'fa-shield-halved' : user.role === 'broker' ? 'fa-briefcase' : 'fa-user'}"></i> ${user.role}`;
+
+                if (user.role === 'broker') {
+                    const propLink = document.getElementById('profilePropLink');
+                    if (propLink) propLink.classList.remove('hidden');
+                }
+
+                document.getElementById('editName').value  = user.fullName;
+                document.getElementById('editPhone').value = user.phone || '';
+                document.getElementById('editCity').value  = user.city  || 'Chandigarh';
+
+                // Load activity
+                const rRes  = await fetch('/api/reports');
+                const rData = await rRes.json();
+                if (rData.stats) {
+                    document.getElementById('actTotal').textContent   = rData.stats.total      ?? 0;
+                    document.getElementById('actPending').textContent = rData.stats.pending    ?? 0;
+                    document.getElementById('actProgress').textContent= rData.stats.inProgress ?? 0;
+                    document.getElementById('actResolved').textContent= rData.stats.resolved   ?? 0;
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        document.getElementById('editForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('saveBtn');
+            btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+
+            try {
+                const res = await fetch('/api/users/me', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        fullName: document.getElementById('editName').value,
+                        phone:    document.getElementById('editPhone').value,
+                        city:     document.getElementById('editCity').value,
+                    })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showToast('Profile updated successfully!');
+                    loadProfile();
+                } else {
+                    showToast(data.error || 'Update failed.', 'error');
+                }
+            } catch {
+                showToast('Network error.', 'error');
+            }
+            btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Changes';
+        });
+
+
+
+        async function deleteAccount() {
+            if (confirm('Are you absolutely sure you want to delete your account?\n\nThis cannot be undone. You will lose access to FixMyStreet, and your reports will be removed.')) {
+                try {
+                    const res = await fetch('/api/users/me', { method: 'DELETE' });
+                    const data = await res.json();
+                    if (res.ok) {
+                        alert('Your account has been permanently deleted.');
+                        window.location.href = 'index.html';
+                    } else {
+                        showToast(data.error || 'Failed to delete account.', 'error');
+                    }
+                } catch (e) {
+                    showToast('Network error.', 'error');
+                }
+            }
+        }
+
+        document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+            document.getElementById('mobile-menu').classList.toggle('hidden');
+        });
+
+        let lastST = 0;
+        window.addEventListener('scroll', () => {
+            const st = window.pageYOffset;
+            document.getElementById('main-navbar').style.transform = (st > lastST && st > 10) ? 'translateY(-100%)' : 'translateY(0)';
+            lastST = Math.max(0, st);
+        });
+
+        loadProfile();
+    </script>
+    <!-- PWA Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('ServiceWorker registration failed: ', err));
+            });
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - FixMyStreet</title>
+    <!-- PWA Config -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#2563eb">
+    <meta name="description" content="Admin control panel for managing civic reports on FixMyStreet.">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Leaflet JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+                    colors: {
+                        brand: { 400:'#60a5fa', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8', 800:'#1e40af', 900:'#1e3a8a' },
+                        dark:  { 700:'#1e293b', 800:'#0f172a', 900:'#020617' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background: #0f172a; }
+        .sidebar { width: 260px; min-width: 260px; }
+        @media(max-width:768px) { .sidebar { display:none; } }
+        @keyframes fadeUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
+        .fade-up { animation: fadeUp 0.35s ease forwards; }
+        @keyframes slideDown { from{opacity:0;transform:translateY(-16px)} to{opacity:1;transform:translateY(0)} }
+        .toast-anim { animation: slideDown 0.3s ease forwards; }
+        #overlay { transition: opacity 0.2s; }
+        .stat-card { transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease; }
+        .stat-card:hover { transform: translateY(-5px); box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.3); border-color: rgba(59, 130, 246, 0.5); }
+        .hover-lift { transition: transform 0.3s ease, box-shadow 0.3s ease; }
+        .hover-lift:hover { transform: translateY(-3px); box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.4); }
+        tr { transition: background 0.15s; }
+        select option { background: #1e293b; }
+    </style>
+</head>
+<body class="font-sans text-slate-300 antialiased min-h-screen flex flex-col">
+
+<!-- ══════════════════════════════════════ TOAST ══════════════════════════════ -->
+<div id="toastContainer" class="fixed top-5 right-5 z-[200] space-y-2 pointer-events-none"></div>
+
+<!-- ══════════════════════════════════════ MODAL ══════════════════════════════ -->
+<div id="overlay" class="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div id="modalBox" class="bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg border border-slate-700 overflow-hidden">
+        <!-- Modal content injected by JS -->
+    </div>
+</div>
+
+<!-- ══════════════════════════════════════ LAYOUT ════════════════════════════ -->
+<div class="flex min-h-screen">
+
+    <!-- ── Sidebar ──────────────────────────────────────────────────────────── -->
+    <aside class="sidebar bg-slate-900 border-r border-slate-800 flex flex-col sticky top-0 h-screen">
+        <!-- Logo -->
+        <div class="p-6 border-b border-slate-800">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center shadow-lg">
+                    <i class="fa-solid fa-city text-white"></i>
+                </div>
+                <div>
+                    <p class="font-extrabold text-white text-lg leading-none">FixMyStreet</p>
+                    <span class="text-[10px] font-bold uppercase tracking-widest text-yellow-400">Admin Portal</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Nav -->
+        <nav class="flex-grow p-4 space-y-1">
+            <button onclick="showSection('overview')" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition text-sm font-semibold text-left" data-section="overview">
+                <i class="fa-solid fa-chart-line w-4 text-center"></i> Overview
+            </button>
+            <button onclick="showSection('reports')" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition text-sm font-semibold text-left" data-section="reports">
+                <i class="fa-solid fa-file-lines w-4 text-center"></i> All Reports
+            </button>
+            <button onclick="showSection('users')" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition text-sm font-semibold text-left" data-section="users">
+                <i class="fa-solid fa-users w-4 text-center"></i> Users
+            </button>
+        </nav>
+
+        <!-- Bottom -->
+        <div class="p-4 border-t border-slate-800 space-y-1">
+            <a href="dashboard.html" class="flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition text-sm font-semibold">
+                <i class="fa-solid fa-arrow-left w-4 text-center"></i> Citizen View
+            </a>
+            <button onclick="handleLogout()" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-400 hover:text-red-300 hover:bg-red-900/20 transition text-sm font-semibold text-left">
+                <i class="fa-solid fa-right-from-bracket w-4 text-center"></i> Logout
+            </button>
+        </div>
+    </aside>
+
+    <!-- ── Main ─────────────────────────────────────────────────────────────── -->
+    <div class="flex-grow flex flex-col min-w-0">
+
+        <!-- Top bar -->
+        <header class="sticky top-0 z-40 bg-slate-900/80 backdrop-blur border-b border-slate-800 px-6 py-4 flex items-center justify-between">
+            <div>
+                <h1 id="pageTitle" class="text-xl font-extrabold text-white">Overview</h1>
+                <p id="adminWelcome" class="text-slate-500 text-xs mt-0.5"></p>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="hidden sm:flex items-center gap-2 text-xs text-slate-500 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-lg">
+                    <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>Live
+                </span>
+                <button onclick="refreshAll()" class="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 text-slate-400 hover:text-white hover:bg-slate-700 transition flex items-center justify-center text-sm">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- ── OVERVIEW SECTION ─────────────────────────────────────────────── -->
+        <section id="section-overview" class="p-6 space-y-8 fade-up">
+
+            <!-- Stats Grid -->
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                <div class="stat-card bg-slate-800 rounded-2xl p-5 border border-slate-700">
+                    <div class="flex justify-between items-start mb-3">
+                        <p class="text-slate-500 text-[10px] font-bold uppercase tracking-widest">Total Reports</p>
+                        <i class="fa-solid fa-folder-open text-slate-600 text-sm"></i>
+                    </div>
+                    <p class="text-3xl font-black text-white" id="st-total">–</p>
+                    <p class="text-xs text-slate-500 mt-1">All time</p>
+                </div>
+                <div class="stat-card bg-slate-800 rounded-2xl p-5 border border-yellow-500/20">
+                    <div class="flex justify-between items-start mb-3">
+                        <p class="text-slate-500 text-[10px] font-bold uppercase tracking-widest">Pending</p>
+                        <i class="fa-solid fa-clock text-yellow-500/50 text-sm"></i>
+                    </div>
+                    <p class="text-3xl font-black text-yellow-400" id="st-pending">–</p>
+                    <p class="text-xs text-slate-500 mt-1">Await action</p>
+                </div>
+                <div class="stat-card bg-slate-800 rounded-2xl p-5 border border-blue-500/20">
+                    <div class="flex justify-between items-start mb-3">
+                        <p class="text-slate-500 text-[10px] font-bold uppercase tracking-widest">In Progress</p>
+                        <i class="fa-solid fa-gears text-blue-500/50 text-sm"></i>
+                    </div>
+                    <p class="text-3xl font-black text-blue-400" id="st-progress">–</p>
+                    <p class="text-xs text-slate-500 mt-1">Being worked on</p>
+                </div>
+                <div class="stat-card bg-slate-800 rounded-2xl p-5 border border-green-500/20">
+                    <div class="flex justify-between items-start mb-3">
+                        <p class="text-slate-500 text-[10px] font-bold uppercase tracking-widest">Resolved</p>
+                        <i class="fa-solid fa-check text-green-500/50 text-sm"></i>
+                    </div>
+                    <p class="text-3xl font-black text-green-400" id="st-resolved">–</p>
+                    <p class="text-xs text-slate-500 mt-1">Fixed</p>
+                </div>
+                <div class="stat-card bg-slate-800 rounded-2xl p-5 border border-purple-500/20">
+                    <div class="flex justify-between items-start mb-3">
+                        <p class="text-slate-500 text-[10px] font-bold uppercase tracking-widest">Total Users</p>
+                        <i class="fa-solid fa-users text-purple-500/50 text-sm"></i>
+                    </div>
+                    <p class="text-3xl font-black text-purple-400" id="st-users">–</p>
+                    <p class="text-xs text-slate-500 mt-1">Registered</p>
+                </div>
+            </div>
+
+            <!-- Recent Reports Quick View -->
+            <div class="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                    <h2 class="font-bold text-white flex items-center gap-2"><i class="fa-solid fa-clock-rotate-left text-brand-400"></i> Recent Reports</h2>
+                    <button onclick="showSection('reports')" class="text-xs text-brand-400 hover:text-brand-300 font-semibold">View All →</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead><tr class="border-b border-slate-700 bg-slate-800/50">
+                            <th class="px-5 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">ID</th>
+                            <th class="px-5 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Reporter</th>
+                            <th class="px-5 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden sm:table-cell">Issue</th>
+                            <th class="px-5 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Status</th>
+                            <th class="px-5 py-3 text-right text-[10px] font-bold text-slate-500 uppercase tracking-widest">Action</th>
+                        </tr></thead>
+                        <tbody id="recentTbody" class="divide-y divide-slate-700/50">
+                            <tr><td colspan="5" class="px-5 py-10 text-center text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── REPORTS SECTION ──────────────────────────────────────────────── -->
+        <section id="section-reports" class="p-6 space-y-6 hidden fade-up">
+            <div class="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+                <h2 class="text-lg font-bold text-white">All Complaints</h2>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <select id="filterStatus" class="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500 cursor-pointer">
+                        <option value="">All Statuses</option>
+                        <option value="Pending">Pending</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="Resolved">Resolved</option>
+                        <option value="Rejected">Rejected</option>
+                    </select>
+                    <select id="filterPriority" class="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500 cursor-pointer">
+                        <option value="">All Priorities</option>
+                        <option value="Critical">Critical</option>
+                        <option value="High">High</option>
+                        <option value="Medium">Medium</option>
+                        <option value="Low">Low</option>
+                    </select>
+                    <input id="searchInput" type="text" placeholder="Search…" class="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 w-32">
+                </div>
+            </div>
+
+            <div class="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead><tr class="border-b border-slate-700 bg-slate-900/50">
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">ID</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Reporter</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden md:table-cell">Issue</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden lg:table-cell">Location</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden sm:table-cell">Priority</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden xl:table-cell">Date</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Status</th>
+                            <th class="px-5 py-4 text-right text-[10px] font-bold text-slate-500 uppercase tracking-widest">Actions</th>
+                        </tr></thead>
+                        <tbody id="allReportsTbody" class="divide-y divide-slate-700/50">
+                            <tr><td colspan="8" class="px-5 py-10 text-center text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── USERS SECTION ────────────────────────────────────────────────── -->
+        <section id="section-users" class="p-6 space-y-6 hidden fade-up">
+            <h2 class="text-lg font-bold text-white">Registered Users</h2>
+            <div class="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead><tr class="border-b border-slate-700 bg-slate-900/50">
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">#</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Name</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden sm:table-cell">Email</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden md:table-cell">City</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Role</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest hidden lg:table-cell">Joined</th>
+                            <th class="px-5 py-4 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Status</th>
+                            <th class="px-5 py-4 text-right text-[10px] font-bold text-slate-500 uppercase tracking-widest">Actions</th>
+                        </tr></thead>
+                        <tbody id="usersTbody" class="divide-y divide-slate-700/50">
+                            <tr><td colspan="8" class="px-5 py-10 text-center text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </div><!-- /main -->
+</div><!-- /layout -->
+
+    <script src="header.js"></script>
+    <script>
+// ══════════════ CONFIG ══════════════
+const STATUS_CFG = {
+    'Pending':     { cls:'bg-yellow-500/10 text-yellow-300 border-yellow-500/30', dot:'bg-yellow-400 animate-pulse' },
+    'In Progress': { cls:'bg-blue-500/10 text-blue-300 border-blue-500/30',       dot:'bg-blue-400' },
+    'Resolved':    { cls:'bg-green-500/10 text-green-300 border-green-500/30',    dot:'bg-green-400' },
+    'Rejected':    { cls:'bg-red-500/10 text-red-300 border-red-500/30',          dot:'bg-red-400' },
+};
+const PRIORITY_CLS = { Low:'text-slate-400', Medium:'text-yellow-400', High:'text-orange-400', Critical:'text-red-400 font-bold' };
+
+function badge(status) {
+    const c = STATUS_CFG[status] || STATUS_CFG['Pending'];
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${c.cls} text-[10px] font-bold uppercase tracking-wide border whitespace-nowrap"><span class="w-1.5 h-1.5 rounded-full flex-shrink-0 ${c.dot}"></span>${status}</span>`;
+}
+
+// ══════════════ TOAST ══════════════
+function toast(msg, type='success') {
+    const c   = document.getElementById('toastContainer');
+    const div = document.createElement('div');
+    div.className = `pointer-events-auto flex items-center gap-3 px-5 py-4 rounded-2xl text-white font-bold text-sm shadow-2xl toast-anim border border-white/10 ${type==='error'?'bg-red-600':'bg-brand-600'}`;
+    div.innerHTML = `<div class="w-6 h-6 rounded-lg bg-white/20 flex items-center justify-center"><i class="fa-solid ${type==='error'?'fa-circle-exclamation':'fa-circle-check'}"></i></div><span>${msg}</span>`;
+    c.appendChild(div);
+    setTimeout(()=>div.remove(), 3500);
+}
+
+// ══════════════ MODAL ══════════════
+const overlay  = document.getElementById('overlay');
+const modalBox = document.getElementById('modalBox');
+function openModal(html)  { modalBox.innerHTML = html; overlay.classList.remove('hidden'); }
+function closeModal()     { overlay.classList.add('hidden'); }
+overlay.addEventListener('click', e => { if(e.target===overlay) closeModal(); });
+
+// ══════════════ SECTIONS ══════════════
+let allReports = [], allUsers = [];
+
+function showSection(name) {
+    document.querySelectorAll('[id^="section-"]').forEach(s => s.classList.add('hidden'));
+    const el = document.getElementById('section-'+name);
+    if(el) { el.classList.remove('hidden'); el.classList.add('fade-up'); setTimeout(()=>el.classList.remove('fade-up'),400); }
+    document.querySelectorAll('.nav-btn').forEach(b => {
+        const active = b.dataset.section === name;
+        b.classList.toggle('bg-brand-600/20', active);
+        b.classList.toggle('text-brand-300', active);
+        b.classList.toggle('text-slate-400', !active);
+    });
+    document.getElementById('pageTitle').textContent =
+        name==='overview' ? 'Overview' : name==='reports' ? 'All Complaints' : 'Registered Users';
+
+    if(name==='reports') renderReports();
+    if(name==='users')   loadUsers();
+}
+
+// ══════════════ INIT ══════════════
+async function init() {
+    const data = await authGuard({ requireLogin: true, requireAdmin: true });
+    if(!data) return;
+    document.getElementById('adminWelcome').textContent = `Logged in as ${data.fullName}`;
+    await Promise.all([loadStats(), loadAllReports()]);
+    showSection('overview');
+}
+
+// ══════════════ STATS ══════════════
+async function loadStats() {
+    const res  = await fetch('/api/admin/stats');
+    const data = await res.json();
+    document.getElementById('st-total').textContent   = data.totalReports ?? 0;
+    document.getElementById('st-pending').textContent = data.pending      ?? 0;
+    document.getElementById('st-progress').textContent= data.inProgress   ?? 0;
+    document.getElementById('st-resolved').textContent= data.resolved     ?? 0;
+    document.getElementById('st-users').textContent   = data.totalUsers   ?? 0;
+}
+
+// ══════════════ REPORTS ══════════════
+async function loadAllReports() {
+    const res  = await fetch('/api/reports');
+    const data = await res.json();
+    allReports = data.reports || [];
+    renderRecentTable(allReports.slice(0, 8));
+}
+
+function renderRecentTable(reports) {
+    const tb = document.getElementById('recentTbody');
+    if(!reports.length) { tb.innerHTML = `<tr><td colspan="5" class="px-5 py-10 text-center text-slate-500">No reports yet.</td></tr>`; return; }
+    tb.innerHTML = reports.map(r => `
+        <tr class="hover:bg-slate-700/30 cursor-pointer" onclick="openReportModal(${r.id})">
+            <td class="px-5 py-3 font-bold text-brand-400 text-xs">${r.complaintId||'–'}</td>
+            <td class="px-5 py-3 text-slate-300 font-medium">${r.reporterName||'Unknown'}</td>
+            <td class="px-5 py-3 text-slate-200 hidden sm:table-cell flex items-center gap-2">
+                ${r.issueType}
+                ${r.visibility==='private'?'<span class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-400 text-[9px] font-bold flex items-center gap-1"><i class="fa-solid fa-lock text-[7px]"></i> Private</span>':'<span class="px-1.5 py-0.5 rounded bg-blue-900/30 text-blue-400 text-[9px] font-bold">Public</span>'}
+            </td>
+            <td class="px-5 py-3">${badge(r.status)}</td>
+            <td class="px-5 py-3 text-right">
+                <button onclick="event.stopPropagation();openStatusModal(${r.id},'${r.complaintId}','${r.status}')" class="px-3 py-1.5 rounded-lg bg-brand-600/20 text-brand-300 hover:bg-brand-600 hover:text-white border border-brand-600/30 text-xs font-bold transition">Update</button>
+            </td>
+        </tr>`).join('');
+}
+
+function renderReports() {
+    const statusF   = document.getElementById('filterStatus').value;
+    const priorityF = document.getElementById('filterPriority').value;
+    const search    = document.getElementById('searchInput').value.toLowerCase();
+
+    let data = allReports.filter(r => {
+        if(statusF   && r.status   !== statusF)   return false;
+        if(priorityF && r.priority !== priorityF) return false;
+        if(search    && !`${r.complaintId} ${r.issueType} ${r.location} ${r.reporterName}`.toLowerCase().includes(search)) return false;
+        return true;
+    });
+
+    const tb = document.getElementById('allReportsTbody');
+    if(!data.length) { tb.innerHTML = `<tr><td colspan="8" class="px-5 py-10 text-center text-slate-500">No reports match your filters.</td></tr>`; return; }
+    tb.innerHTML = data.map(r => {
+        const date = new Date(r.date).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+        const prCls = PRIORITY_CLS[r.priority] || 'text-slate-400';
+        return `<tr class="hover:bg-slate-700/30 cursor-pointer" onclick="openReportModal(${r.id})">
+            <td class="px-5 py-3 font-bold text-brand-400 text-xs">${r.complaintId||'–'}</td>
+            <td class="px-5 py-3 text-slate-300 font-medium text-xs">${r.reporterName||'Unknown'}</td>
+            <td class="px-5 py-3 text-slate-200 hidden md:table-cell flex items-center gap-2">
+                ${r.issueType}
+                ${r.visibility==='private'?'<span class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-400 text-[9px] font-bold flex items-center gap-1"><i class="fa-solid fa-lock text-[7px]"></i> Private</span>':'<span class="px-1.5 py-0.5 rounded bg-blue-900/30 text-blue-400 text-[9px] font-bold">Public</span>'}
+            </td>
+            <td class="px-5 py-3 text-slate-400 text-xs hidden lg:table-cell max-w-[150px] truncate">${r.location||'–'}</td>
+            <td class="px-5 py-3 hidden sm:table-cell font-semibold text-xs ${prCls}">${r.priority||'Medium'}</td>
+            <td class="px-5 py-3 text-slate-500 text-xs hidden xl:table-cell">${date}</td>
+            <td class="px-5 py-3">${badge(r.status)}</td>
+            <td class="px-5 py-3 text-right flex items-center justify-end gap-2">
+                <button onclick="event.stopPropagation();openReportModal(${r.id})" class="px-2.5 py-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600 text-xs font-bold transition border border-slate-600" title="View"><i class="fa-solid fa-eye"></i></button>
+                <button onclick="event.stopPropagation();openStatusModal(${r.id},'${r.complaintId}','${r.status}')" class="px-2.5 py-1.5 rounded-lg bg-brand-600/20 text-brand-300 hover:bg-brand-600 hover:text-white border border-brand-600/30 text-xs font-bold transition" title="Update Status"><i class="fa-solid fa-pen-to-square"></i></button>
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+// Filter listeners
+document.getElementById('filterStatus').addEventListener('change',   renderReports);
+document.getElementById('filterPriority').addEventListener('change', renderReports);
+document.getElementById('searchInput').addEventListener('input',     renderReports);
+
+// ══════════════ REPORT DETAIL MODAL ══════════════
+async function openReportModal(id) {
+    openModal(`<div class="p-8 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin text-2xl"></i><p class="mt-2">Loading...</p></div>`);
+    const res    = await fetch(`/api/reports/${id}`);
+    const report = await res.json();
+    const date   = new Date(report.date).toLocaleString('en-IN');
+    const prCls  = PRIORITY_CLS[report.priority] || 'text-slate-300';
+    openModal(`
+        <div class="bg-gradient-to-r from-brand-700 to-brand-900 p-6 text-white">
+            <div class="flex justify-between items-start">
+                <div>
+                    <p class="text-brand-200 text-[10px] font-bold uppercase tracking-widest mb-1">Complaint</p>
+                    <h3 class="text-xl font-black flex items-center gap-2">
+                        ${report.complaintId||'Report'}
+                        ${report.visibility === 'private' ? '<span class="px-2 py-1 rounded-md bg-white/20 text-white text-[10px] font-bold flex items-center gap-1 border border-white/30"><i class="fa-solid fa-lock text-[8px]"></i> Private</span>' : ''}
+                    </h3>
+                </div>
+                <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div class="p-6 grid grid-cols-2 gap-4 text-sm max-h-[60vh] overflow-y-auto">
+            <div><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Reporter</p><p class="text-slate-200 font-semibold">${report.reporterName||'Unknown'}</p></div>
+            <div><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Issue Type</p><p class="text-slate-200 font-semibold">${report.issueType}</p></div>
+            <div><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Priority</p><p class="font-bold ${prCls}">${report.priority||'Medium'}</p></div>
+            <div><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Status</p><div class="mt-0.5">${badge(report.status)}</div></div>
+            <div class="col-span-2"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Location</p><p class="text-slate-300">${report.location||'–'}</p></div>
+            <div class="col-span-2"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Description</p><p class="text-slate-300 leading-relaxed">${report.description||'No description.'}</p></div>
+            <div class="col-span-2"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Submitted</p><p class="text-slate-400">${date}</p></div>
+            ${report.imageUrl ? `
+            <div class="col-span-2">
+                <p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Media</p>
+                <div class="flex flex-wrap gap-2">
+                    \${report.imageUrl.split(',').map(src => {
+                        if(src.startsWith('data:video/')) {
+                            return \\\`<video src="\${src}" controls class="w-32 h-32 object-cover rounded-lg border border-slate-700"></video>\\\`;
+                        }
+                        return \\\`<img src="\${src}" class="w-32 h-32 object-cover rounded-lg border border-slate-700">\\\`;
+                    }).join('')}
+                </div>
+            </div>\` : ''}
+            ${report.latitude && report.longitude ? \`
+            <div class="col-span-2">
+                <p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Map View</p>
+                <div id="adminModalMap" class="w-full h-48 rounded-lg border border-slate-700 z-10" style="position: relative; z-index: 10;"></div>
+            </div>\` : ''}
+        </div>
+        <div class="px-6 pb-6 flex gap-3">
+            <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700 text-slate-300 font-bold hover:bg-slate-600 transition text-sm">Close</button>
+            <button onclick="closeModal();openStatusModal(${report.id},'${report.complaintId}','${report.status}')" class="flex-1 py-2.5 rounded-xl bg-brand-600 text-white font-bold hover:bg-brand-700 transition text-sm">Update Status</button>
+        </div>
+    `);
+
+    if (report.latitude && report.longitude) {
+        setTimeout(() => {
+            const mapEl = document.getElementById('adminModalMap');
+            if(mapEl) {
+                const adminMap = L.map('adminModalMap', { zoomControl: false, attributionControl: false }).setView([report.latitude, report.longitude], 15);
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png').addTo(adminMap);
+                L.marker([report.latitude, report.longitude]).addTo(adminMap);
+            }
+        }, 100);
+    }
+}
+
+// ══════════════ STATUS MODAL ══════════════
+function openStatusModal(id, complaintId, currentStatus) {
+    openModal(`
+        <div class="bg-gradient-to-r from-slate-700 to-slate-800 p-6 border-b border-slate-700">
+            <div class="flex justify-between items-center">
+                <div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-1">Update Status</p>
+                    <h3 class="text-white font-black text-lg">${complaintId}</h3>
+                </div>
+                <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-600 hover:bg-slate-500 text-slate-300 flex items-center justify-center transition"><i class="fa-solid fa-xmark text-sm"></i></button>
+            </div>
+        </div>
+        <div class="p-6 space-y-4">
+            <div>
+                <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">New Status</label>
+                <select id="newStatusSel" class="w-full px-4 py-3 rounded-xl bg-slate-700 border border-slate-600 text-white font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500 cursor-pointer">
+                    <option value="Pending"     ${currentStatus==='Pending'?'selected':''}>🕐 Pending</option>
+                    <option value="In Progress" ${currentStatus==='In Progress'?'selected':''}>⚙️ In Progress</option>
+                    <option value="Resolved"    ${currentStatus==='Resolved'?'selected':''}>✅ Resolved</option>
+                    <option value="Rejected"    ${currentStatus==='Rejected'?'selected':''}>❌ Rejected</option>
+                </select>
+            </div>
+            <div>
+                <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">Note <span class="text-slate-600 font-normal">(optional)</span></label>
+                <textarea id="statusNote" rows="3" placeholder="Add a note about this status change..." class="w-full px-4 py-3 rounded-xl bg-slate-700 border border-slate-600 text-white placeholder-slate-500 font-medium focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"></textarea>
+            </div>
+            <div class="flex gap-3 pt-2">
+                <button onclick="closeModal()" class="flex-1 py-3 rounded-xl bg-slate-700 text-slate-300 font-bold hover:bg-slate-600 transition">Cancel</button>
+                <button onclick="saveStatus(${id})" id="saveStatusBtn" class="flex-1 py-3 rounded-xl bg-brand-600 text-white font-bold hover:bg-brand-700 transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-check"></i> Update
+                </button>
+            </div>
+        </div>
+    `);
+}
+
+async function saveStatus(id) {
+    const status = document.getElementById('newStatusSel').value;
+    const note   = document.getElementById('statusNote').value;
+    const btn    = document.getElementById('saveStatusBtn');
+    btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    try {
+        const res = await fetch(`/api/reports/${id}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status, note }),
+        });
+        const d = await res.json();
+        if(res.ok) {
+            toast(`Status updated to "${status}"`);
+            closeModal();
+            await Promise.all([loadStats(), loadAllReports()]);
+            if(!document.getElementById('section-reports').classList.contains('hidden')) renderReports();
+        } else {
+            toast(d.error || 'Update failed.', 'error');
+            btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check"></i> Update';
+        }
+    } catch { toast('Network error.', 'error'); btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check"></i> Update'; }
+}
+
+// ══════════════ USERS ══════════════
+async function loadUsers() {
+    const res  = await fetch('/api/admin/users');
+    if(!res.ok) { document.getElementById('usersTbody').innerHTML = `<tr><td colspan="6" class="px-5 py-10 text-center text-red-400">Could not load users. (admin endpoint required)</td></tr>`; return; }
+    allUsers = await res.json();
+    const tb  = document.getElementById('usersTbody');
+    if(!allUsers.length) { tb.innerHTML = `<tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">No users found.</td></tr>`; return; }
+    tb.innerHTML = allUsers.map((u,i) => `
+        <tr class="hover:bg-slate-700/20">
+            <td class="px-5 py-3 text-slate-500 font-bold text-xs">${i+1}</td>
+            <td class="px-5 py-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-full bg-gradient-to-br from-brand-600 to-purple-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">${(u.fullName||'?')[0].toUpperCase()}</div>
+                    <span class="text-slate-200 font-semibold text-sm">${u.fullName}</span>
+                </div>
+            </td>
+            <td class="px-5 py-3 text-slate-400 text-sm hidden sm:table-cell">${u.email}</td>
+            <td class="px-5 py-3 text-slate-400 text-sm hidden md:table-cell">${u.city||'–'}</td>
+            <td class="px-5 py-3">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border ${u.role==='admin'?'bg-yellow-500/10 text-yellow-300 border-yellow-500/30':'bg-slate-700 text-slate-400 border-slate-600'}">
+                    <i class="fa-solid ${u.role==='admin'?'fa-shield-halved':'fa-user'} text-[8px]"></i>${u.role}
+                </span>
+            </td>
+            <td class="px-5 py-3 text-slate-500 text-xs hidden lg:table-cell">${new Date(u.createdAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</td>
+            <td class="px-5 py-3">
+                ${u.accountStatus === 'suspended' ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/10 text-orange-300 border-orange-500/30 border text-[10px] font-bold uppercase tracking-wide"><span class="w-1.5 h-1.5 rounded-full flex-shrink-0 bg-orange-400"></span>Suspended</span>` : 
+                  `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-500/10 text-green-300 border-green-500/30 border text-[10px] font-bold uppercase tracking-wide"><span class="w-1.5 h-1.5 rounded-full flex-shrink-0 bg-green-400"></span>Active</span>`
+                }
+            </td>
+            <td class="px-5 py-3 text-right">
+                ${u.role === 'admin' ? '<span class="text-xs text-slate-500 italic block mt-1">Admin</span>' : `
+                <div class="flex items-center justify-end gap-2">
+                    ${u.accountStatus === 'active' ? `<button onclick="changeUserStatus(${u.id}, 'suspended')" class="px-2.5 py-1.5 rounded-lg bg-orange-600/20 text-orange-300 hover:bg-orange-600 hover:text-white border border-orange-600/30 text-xs font-bold transition" title="Suspend"><i class="fa-solid fa-ban"></i></button>` : 
+                      u.accountStatus === 'suspended' ? `<button onclick="changeUserStatus(${u.id}, 'active')" class="px-2.5 py-1.5 rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600 hover:text-white border border-green-600/30 text-xs font-bold transition" title="Reactivate"><i class="fa-solid fa-check"></i></button>` : ''}
+                    
+                    <button onclick="confirmDeleteUser(${u.id})" class="px-2.5 py-1.5 rounded-lg bg-red-600/20 text-red-300 hover:bg-red-600 hover:text-white border border-red-600/30 text-xs font-bold transition" title="Permanently Delete"><i class="fa-solid fa-trash"></i></button>
+                </div>
+                `}
+            </td>
+        </tr>`).join('');
+}
+
+window.changeUserStatus = async function(id, newStatus) {
+    const btn = event.currentTarget;
+    const oldHtml = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+    btn.disabled = true;
+
+    try {
+        const res = await fetch(`/api/admin/users/${id}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus }),
+        });
+        const d = await res.json();
+        if(res.ok) {
+            toast(d.message);
+            loadStats();
+            loadUsers();
+        } else {
+            toast(d.error || 'Update failed.', 'error');
+            btn.innerHTML = oldHtml;
+            btn.disabled = false;
+        }
+    } catch { 
+        toast('Network error.', 'error'); 
+        btn.innerHTML = oldHtml;
+        btn.disabled = false;
+    }
+};
+
+window.confirmDeleteUser = async function(id) {
+    if(confirm('Are you sure you want to permanently delete this user?\\n\\nThis will remove their account and securely clear out all reports and comments they made. This cannot be undone.')) {
+        try {
+            const res = await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
+            const d = await res.json();
+            if(res.ok) {
+                toast(d.message);
+                loadStats();
+                loadUsers();
+            } else {
+                toast(d.error || 'Delete failed.', 'error');
+            }
+        } catch {
+            toast('Network error.', 'error');
+        }
+    }
+};
+
+// ══════════════ REFRESH ══════════════
+async function refreshAll() {
+    await Promise.all([loadStats(), loadAllReports()]);
+    const active = document.querySelector('[id^="section-"]:not(.hidden)');
+    if(active?.id === 'section-reports') renderReports();
+    if(active?.id === 'section-users')   loadUsers();
+    toast('Refreshed!');
+}
+
+// handleLogout is now provided by header.js
+// but we keep a local logout reference if needed by other scripts,
+// though handleLogout is globally available.
+
+init();
+</script>
+    <!-- PWA Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('ServiceWorker registration failed: ', err));
+            });
+        }
+    </script>
+</body>
+</html>

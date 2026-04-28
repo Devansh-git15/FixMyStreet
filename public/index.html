@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FixMyStreet - Civic Reporting Platform</title>
+    <meta name="description" content="FixMyStreet is India's modern civic reporting platform. Report potholes, broken lights, and sanitation issues directly to municipal authorities. Track resolution in real-time.">
+    <!-- PWA Config -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#2563eb">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            200: '#bfdbfe',
+                            300: '#93c5fd',
+                            400: '#60a5fa',
+                            500: '#3b82f6', // Primary Blue
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            800: '#1e40af',
+                            900: '#1e3a8a',
+                            950: '#172554',
+                        },
+                        accent: {
+                            500: '#10b981', // Success Green
+                        }
+                    },
+                    backgroundImage: {
+                        'hero-pattern': "url('https://www.transparenttextures.com/patterns/cubes.png')",
+                    },
+                    animation: {
+                        'float': 'float 6s ease-in-out infinite',
+                        'float-delayed': 'float 8s ease-in-out infinite 2s',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Grid Background */
+        .bg-grid-slate-100 {
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='32' height='32' fill='none' stroke='%23f1f5f9'%3e%3cpath d='M0 .5H31.5V32'/%3e%3c/svg%3e");
+        }
+
+        /* Float Animation Keyframes */
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-20px); }
+            100% { transform: translateY(0px); }
+        }
+        
+        /* Smooth transitions for all hoverable elements */
+        .hover-lift {
+            transition: transform 0.3s ease-in-out, box-shadow 0.3s ease-in-out;
+        }
+        .hover-lift:hover {
+            transform: translateY(-5px);
+        }
+        
+        /* Custom Scrollbar for Select Dropdown */
+        select option {
+            background-color: #1e3a8a; /* brand-900 */
+            color: white;
+            padding: 12px;
+        }
+        /* Cinematic Showcase */
+        #showcaseModal { transition: opacity 0.5s ease, visibility 0.5s ease; }
+        .showcase-bg { animation: showcaseZoom 15s linear infinite alternate; }
+        @keyframes showcaseZoom {
+            from { transform: scale(1) translate(0, 0); }
+            to { transform: scale(1.1) translate(-2%, -2%); }
+        }
+        .showcase-fade-in { animation: fadeIn 0.8s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .progress-line { animation: progressRun 5s linear forwards; }
+        @keyframes progressRun { from { width: 0%; } to { width: 100%; } }
+
+        /* Generic Modal Styles */
+        .modal-active { visibility: visible !important; opacity: 1 !important; transform: scale(1) !important; }
+        .modal-backdrop { transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+        .modal-content-anim { transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); transform: scale(0.9) translateY(20px); }
+    </style>
+</head>
+<body class="font-sans text-slate-600 bg-slate-50 antialiased selection:bg-brand-200 selection:text-brand-900">
+
+    <!-- Navigation -->
+    <nav id="main-navbar" class="fixed w-full z-50 bg-brand-600/95 backdrop-blur-xl border-b border-brand-700 shadow-md transition-transform duration-300">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-20">
+                <!-- Logo -->
+                <div class="flex items-center gap-3 cursor-pointer group" onclick="window.scrollTo(0,0)">
+                    <div class="bg-white text-brand-600 w-10 h-10 rounded-xl flex items-center justify-center shadow-lg shadow-brand-900/20 group-hover:scale-110 group-hover:rotate-3 transition duration-500 ease-out">
+                        <i class="fa-solid fa-city text-lg"></i>
+                    </div>
+                    <div>
+                        <span class="font-extrabold text-2xl text-white tracking-tight leading-none block group-hover:text-brand-100 transition-colors">FixMy<span class="text-brand-200">Street</span></span>
+                        <span class="text-[10px] uppercase tracking-widest text-brand-200 font-bold group-hover:text-white transition-colors">Civic Connect</span>
+                    </div>
+                </div>
+
+                <!-- Desktop Menu -->
+                <div class="hidden md:flex items-center space-x-1 bg-brand-700/50 p-1.5 rounded-full border border-brand-500/30">
+                    <a href="index.html" class="px-5 py-2.5 rounded-full text-brand-700 font-bold bg-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md">Home</a>
+                    <a href="properties.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 hover:-translate-y-0.5 font-medium">Properties</a>
+                    <a href="dashboard.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 hover:-translate-y-0.5 font-medium">Dashboard</a>
+                    <a href="report.html" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 hover:-translate-y-0.5 font-medium">File Report</a>
+                    <a href="javascript:void(0)" onclick="openStatus()" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 hover:-translate-y-0.5 font-medium">Status</a>
+                    <a href="javascript:void(0)" onclick="openHelp()" class="px-5 py-2.5 rounded-full text-brand-100 hover:text-white hover:bg-white/10 transition-all duration-300 hover:-translate-y-0.5 font-medium">Help</a>
+                </div>
+                
+                <div class="hidden md:flex" id="desktop-auth-section">
+                     <a href="login.html" class="ml-4 px-6 py-2.5 rounded-full text-white bg-brand-800 hover:bg-brand-900 font-semibold shadow-lg shadow-brand-900/20 transition-all duration-300 transform hover:-translate-y-1 hover:shadow-xl hover:shadow-brand-900/30 flex items-center gap-2 border border-brand-700">
+                        <i class="fa-regular fa-user"></i> <span>Login</span>
+                    </a>
+                </div>
+
+                <!-- Mobile Menu Button -->
+                <div class="md:hidden flex items-center">
+                    <button id="mobile-menu-btn" class="text-white hover:text-brand-100 focus:outline-none p-2 bg-brand-700/50 rounded-lg hover:bg-brand-700 transition border border-brand-500/30">
+                        <i class="fa-solid fa-bars text-xl"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mobile Menu Panel -->
+        <div id="mobile-menu" class="hidden md:hidden bg-white border-t border-slate-100 absolute w-full shadow-2xl">
+            <div class="px-4 pt-4 pb-6 space-y-2">
+                <a href="index.html" class="block px-4 py-3 rounded-xl text-base font-semibold text-brand-700 bg-brand-50 border border-brand-100">Home</a>
+                <a href="properties.html" class="block px-4 py-3 rounded-xl text-base font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900">Browse Properties</a>
+                <a href="dashboard.html" class="block px-4 py-3 rounded-xl text-base font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900">Dashboard</a>
+                <a href="report.html" class="block px-4 py-3 rounded-xl text-base font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900">File Issue</a>
+                <a href="javascript:void(0)" onclick="openStatus()" class="block px-4 py-3 rounded-xl text-base font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900">Live Status</a>
+                <a href="javascript:void(0)" onclick="openHelp()" class="block px-4 py-3 rounded-xl text-base font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900">How It Works</a>
+                <div class="pt-2">
+                    <a href="login.html" class="block w-full text-center px-4 py-3 rounded-xl text-white bg-slate-900 font-medium">Login / Sign Up</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="pt-32 pb-24 lg:pt-48 lg:pb-32 bg-white relative overflow-hidden">
+        <!-- Modern Background Pattern with Glide/Float Animation -->
+        <div class="absolute inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] bg-top"></div>
+        <div class="absolute top-0 right-0 -mr-40 -mt-40 w-[600px] h-[600px] bg-gradient-to-b from-brand-100 to-transparent rounded-full opacity-40 blur-3xl animate-float"></div>
+        <div class="absolute bottom-0 left-0 -ml-40 -mb-40 w-[500px] h-[500px] bg-gradient-to-t from-purple-100 to-transparent rounded-full opacity-40 blur-3xl animate-float-delayed"></div>
+
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
+            <div class="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-white border border-brand-100 text-brand-700 text-sm font-semibold mb-8 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 cursor-pointer group">
+                <span class="relative flex h-2.5 w-2.5">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75"></span>
+                  <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-500"></span>
+                </span>
+                <span>System Operational</span>
+                <span class="text-slate-300">|</span>
+                <span class="group-hover:text-brand-800 transition">v2.4 Live Now &rarr;</span>
+            </div>
+            
+            <h1 class="text-5xl sm:text-6xl lg:text-7xl font-extrabold text-slate-900 leading-[1.1] mb-8 tracking-tight">
+                Better Cities Start With <br class="hidden sm:block">
+                <span class="bg-clip-text text-transparent bg-gradient-to-r from-brand-600 via-brand-500 to-purple-600 animate-pulse">Active Citizens.</span>
+            </h1>
+            
+            <p class="text-xl text-slate-500 mb-12 leading-relaxed max-w-2xl mx-auto font-medium">
+                The modern way to report potholes, broken lights, and sanitation issues. We connect your voice directly to municipal authorities.
+            </p>
+            
+            <div class="flex flex-col sm:flex-row gap-5 justify-center items-center">
+                <button onclick="window.location.href='report.html'" class="w-full sm:w-auto px-8 py-4 rounded-2xl bg-brand-600 text-white font-bold text-lg shadow-xl shadow-brand-500/20 hover:bg-brand-700 hover:shadow-2xl hover:shadow-brand-500/40 transition-all duration-300 transform hover:-translate-y-1 active:scale-95 flex items-center justify-center gap-3">
+                    <i class="fa-solid fa-camera"></i> Report an Issue
+                </button>
+                <button onclick="openShowcase()" class="w-full sm:w-auto px-8 py-4 rounded-2xl bg-white text-slate-700 font-bold text-lg border border-slate-200 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition-all duration-300 transform hover:-translate-y-1 hover:shadow-lg flex items-center justify-center gap-3 group">
+                    <i class="fa-regular fa-circle-play text-brand-500 group-hover:scale-110 transition-transform"></i> See How It Works
+                </button>
+            </div>
+
+            <!-- Social Proof -->
+            <div class="mt-16 pt-8 border-t border-slate-100 flex flex-col items-center">
+                <p class="text-sm font-semibold text-slate-400 uppercase tracking-widest mb-4">Trusted by Municipalities across India</p>
+                <div class="flex gap-12">
+                    
+                    <!-- Icon 1 -->
+                    <div class="relative group/tooltip opacity-40 grayscale hover:grayscale-0 hover:opacity-100 transition-all duration-500 hover:scale-110">
+                        <i class="fa-solid fa-building-columns text-3xl text-slate-600 hover:text-brand-600 transition-colors cursor-pointer"></i>
+                        <div class="absolute top-full left-1/2 -translate-x-1/2 mt-3 px-3 py-1.5 bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-xl opacity-0 group-hover/tooltip:opacity-100 transition-all duration-300 whitespace-nowrap pointer-events-none transform translate-y-2 group-hover/tooltip:translate-y-0 z-20">
+                            Municipal Corporation of Delhi
+                            <div class="absolute bottom-full left-1/2 -translate-x-1/2 -mb-1 border-4 border-transparent border-b-slate-950"></div>
+                        </div>
+                    </div>
+
+                    <!-- Icon 2 -->
+                    <div class="relative group/tooltip opacity-40 grayscale hover:grayscale-0 hover:opacity-100 transition-all duration-500 hover:scale-110">
+                        <i class="fa-solid fa-tree-city text-3xl text-slate-600 hover:text-brand-600 transition-colors cursor-pointer"></i>
+                        <div class="absolute top-full left-1/2 -translate-x-1/2 mt-3 px-3 py-1.5 bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-xl opacity-0 group-hover/tooltip:opacity-100 transition-all duration-300 whitespace-nowrap pointer-events-none transform translate-y-2 group-hover/tooltip:translate-y-0 z-20">
+                            Municipal Corporation of Chandigarh
+                            <div class="absolute bottom-full left-1/2 -translate-x-1/2 -mb-1 border-4 border-transparent border-t-slate-950"></div>
+                        </div>
+                    </div>
+
+                    <!-- Icon 3 -->
+                    <div class="relative group/tooltip opacity-40 grayscale hover:grayscale-0 hover:opacity-100 transition-all duration-500 hover:scale-110">
+                        <i class="fa-solid fa-landmark-dome text-3xl text-slate-600 hover:text-brand-600 transition-colors cursor-pointer"></i>
+                        <div class="absolute top-full left-1/2 -translate-x-1/2 mt-3 px-3 py-1.5 bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-xl opacity-0 group-hover/tooltip:opacity-100 transition-all duration-300 whitespace-nowrap pointer-events-none transform translate-y-2 group-hover/tooltip:translate-y-0 z-20">
+                            Municipal Corporation of Mumbai
+                            <div class="absolute bottom-full left-1/2 -translate-x-1/2 -mb-1 border-4 border-transparent border-t-slate-950"></div>
+                        </div>
+                    </div>
+
+                    <!-- Icon 4 -->
+                    <div class="relative group/tooltip opacity-40 grayscale hover:grayscale-0 hover:opacity-100 transition-all duration-500 hover:scale-110">
+                        <i class="fa-solid fa-bridge-water text-3xl text-slate-600 hover:text-brand-600 transition-colors cursor-pointer"></i>
+                        <div class="absolute top-full left-1/2 -translate-x-1/2 mt-3 px-3 py-1.5 bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-xl opacity-0 group-hover/tooltip:opacity-100 transition-all duration-300 whitespace-nowrap pointer-events-none transform translate-y-2 group-hover/tooltip:translate-y-0 z-20">
+                            Municipal Corporation of Bangalore
+                            <div class="absolute bottom-full left-1/2 -translate-x-1/2 -mb-1 border-4 border-transparent border-t-slate-950"></div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Key Features Grid -->
+    <section class="py-24 bg-white relative">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row justify-between items-end mb-16 gap-6">
+                <div class="max-w-2xl">
+                    <h2 class="text-brand-600 font-bold tracking-wider uppercase text-sm mb-3">Powerful Tools</h2>
+                    <h3 class="text-4xl font-bold text-slate-900 leading-tight">Everything you need to <br>make a difference.</h3>
+                </div>
+                <!-- 
+                <button class="text-brand-600 font-bold hover:text-brand-800 transition flex items-center gap-2 group hover:translate-x-2 duration-300">
+                    View all features <i class="fa-solid fa-arrow-right group-hover:translate-x-1 transition-transform"></i>
+                </button> 
+                -->
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <!-- Feature 1 -->
+                <div class="bg-slate-50 p-8 rounded-3xl border border-slate-100 hover:bg-white hover:shadow-2xl hover:shadow-brand-500/10 hover:border-brand-100 transition-all duration-300 hover:-translate-y-2 group cursor-pointer">
+                    <div class="w-14 h-14 bg-white rounded-2xl border border-slate-200 flex items-center justify-center text-brand-600 text-2xl mb-6 shadow-sm group-hover:scale-110 group-hover:rotate-6 group-hover:bg-brand-600 group-hover:text-white group-hover:border-transparent transition duration-300">
+                        <i class="fa-solid fa-camera-retro"></i>
+                    </div>
+                    <h4 class="text-xl font-bold text-slate-900 mb-3 group-hover:text-brand-600 transition-colors">Photo Reporting</h4>
+                    <p class="text-slate-500 leading-relaxed">Instantly upload visual evidence. Our system auto-compresses and enhances images for clarity.</p>
+                </div>
+
+                <!-- Feature 2 -->
+                <div onclick="window.location.href='report.html'" class="bg-slate-50 p-8 rounded-3xl border border-slate-100 hover:bg-white hover:shadow-2xl hover:shadow-brand-500/10 hover:border-brand-100 transition-all duration-300 hover:-translate-y-2 group cursor-pointer">
+                    <div class="w-14 h-14 bg-white rounded-2xl border border-slate-200 flex items-center justify-center text-brand-600 text-2xl mb-6 shadow-sm group-hover:scale-110 group-hover:rotate-6 group-hover:bg-brand-600 group-hover:text-white group-hover:border-transparent transition duration-300">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                    </div>
+                    <h4 class="text-xl font-bold text-slate-900 mb-3 group-hover:text-brand-600 transition-colors">Smart Geo-Tagging</h4>
+                    <p class="text-slate-500 leading-relaxed">Pinpoint accuracy. Use our interactive map to mark the exact location of the infrastructure issue.</p>
+                </div>
+
+                <!-- Feature 3 -->
+                <div onclick="window.location.href='map.html'" class="bg-slate-50 p-8 rounded-3xl border border-slate-100 hover:bg-white hover:shadow-2xl hover:shadow-brand-500/10 hover:border-brand-100 transition-all duration-300 hover:-translate-y-2 group cursor-pointer">
+                    <div class="w-14 h-14 bg-white rounded-2xl border border-slate-200 flex items-center justify-center text-brand-600 text-2xl mb-6 shadow-sm group-hover:scale-110 group-hover:rotate-6 group-hover:bg-brand-600 group-hover:text-white group-hover:border-transparent transition duration-300">
+                        <i class="fa-solid fa-layer-group"></i>
+                    </div>
+                    <h4 class="text-xl font-bold text-slate-900 mb-3 group-hover:text-brand-600 transition-colors">Live Heatmaps</h4>
+                    <p class="text-slate-500 leading-relaxed">Visualize community data. See clusters of reports in your neighborhood on our interactive Impact Map.</p>
+                </div>
+
+                <!-- Feature 4 -->
+                <div class="bg-slate-50 p-8 rounded-3xl border border-slate-100 hover:bg-white hover:shadow-2xl hover:shadow-brand-500/10 hover:border-brand-100 transition-all duration-300 hover:-translate-y-2 group cursor-pointer">
+                    <div class="w-14 h-14 bg-white rounded-2xl border border-slate-200 flex items-center justify-center text-brand-600 text-2xl mb-6 shadow-sm group-hover:scale-110 group-hover:rotate-6 group-hover:bg-brand-600 group-hover:text-white group-hover:border-transparent transition duration-300">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    </div>
+                    <h4 class="text-xl font-bold text-slate-900 mb-3 group-hover:text-brand-600 transition-colors">AI Categorization</h4>
+                    <p class="text-slate-500 leading-relaxed">No manual sorting needed. Our AI detects if it's a pothole or a streetlight and routes it.</p>
+                </div>
+
+                <!-- Feature 5 (Wide) - Multilingual Voice Assistant -->
+                <div class="bg-gradient-to-br from-brand-600 to-brand-800 p-8 rounded-3xl border border-brand-500 text-white shadow-xl shadow-brand-900/20 md:col-span-2 lg:col-span-2 relative overflow-hidden group hover:scale-[1.01] hover:shadow-2xl hover:shadow-brand-600/40 transition-all duration-300 cursor-pointer">
+                    <div class="absolute top-0 right-0 -mr-10 -mt-10 w-40 h-40 bg-white opacity-10 rounded-full blur-2xl group-hover:scale-150 transition duration-700"></div>
+                    <div class="relative z-10 flex flex-col md:flex-row items-center gap-6 h-full">
+                        <div class="w-16 h-16 bg-white/10 backdrop-blur-sm rounded-2xl flex items-center justify-center text-white text-2xl shrink-0 border border-white/20 group-hover:bg-white group-hover:text-brand-600 transition-all duration-300">
+                            <i class="fa-solid fa-microphone-lines"></i>
+                        </div>
+                        <div class="flex-1">
+                            <h4 class="text-2xl font-bold mb-2">Multilingual Voice Assistant</h4>
+                            <p class="text-brand-100 text-lg leading-relaxed">Breaking language barriers. Speak to report issues in Hindi, Punjabi, Tamil, and more.</p>
+                        </div>
+                        
+                        <!-- Fixed Layout Container for Controls -->
+                        <div class="flex flex-col items-end gap-3 min-w-[240px] relative">
+                            
+                            <!-- Custom Select Wrapper -->
+                            <div class="relative w-full">
+                                <select id="languageSelect"
+                                    class="w-full px-4 py-3 rounded-xl bg-white/10 text-white border border-white/20 focus:outline-none focus:ring-2 focus:ring-white/50 focus:bg-white/20 backdrop-blur-md transition-all appearance-none cursor-pointer font-medium pr-10 hover:bg-white/20">
+                                    <option value="en-IN">English</option>
+                                    <option value="hi-IN">Hindi</option>
+                                    <option value="pa-IN">Punjabi</option>
+                                    <option value="ta-IN">Tamil</option>
+                                    <option value="te-IN">Telugu</option>
+                                    <option value="mr-IN">Marathi</option>
+                                    <option value="gu-IN">Gujarati</option>
+                                    <option value="bn-IN">Bengali</option>
+                                    <option value="kn-IN">Kannada</option>
+                                    <option value="ml-IN">Malayalam</option>
+                                </select>
+                                <div class="absolute inset-y-0 right-0 flex items-center px-4 pointer-events-none text-white">
+                                    <i class="fa-solid fa-chevron-down text-xs"></i>
+                                </div>
+                            </div>
+                        </div>
+
+                            <button id="voiceBtn" class="w-full px-6 py-3 bg-white text-brand-700 font-bold rounded-xl shadow-lg hover:bg-brand-50 transition whitespace-nowrap transform group-hover:-translate-y-1 flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-microphone"></i>Try Voice Demo
+                            </button>
+                            
+                            <!-- Status/Error Message - Boxed and Aligned -->
+                            <div id="voiceOutputContainer" class="absolute top-full right-0 w-full mt-2 hidden transition-all duration-300 z-20">
+                                <div id="voiceOutput" class="bg-slate-900/90 text-white text-sm p-3 rounded-xl shadow-xl backdrop-blur-md border border-white/10 text-center font-medium">
+                                    Listening...
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ✨ AI Report Assistant Section -->
+    <section class="py-20 bg-gradient-to-br from-indigo-900 to-brand-900 text-white relative overflow-hidden">
+        <div class="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
+        <div class="max-w-4xl mx-auto px-4 relative z-10">
+            <div class="text-center mb-10">
+                <span class="inline-block py-1 px-3 rounded-full bg-white/10 border border-white/20 text-brand-200 text-sm font-semibold mb-4 backdrop-blur-sm">
+                    Powered by Gemini 2.5 Flash
+                </span>
+                <h2 class="text-3xl md:text-4xl font-bold mb-4">✨ Smart Report Assistant</h2>
+                <p class="text-brand-100 text-lg">Not sure how to phrase your complaint? Just type a rough description, and our AI will draft a formal report, categorize it, and assess its priority for you.</p>
+            </div>
+
+            <div class="bg-white/10 backdrop-blur-md rounded-2xl p-6 md:p-8 border border-white/20 shadow-2xl">
+                <div class="mb-6">
+                    <label class="block text-brand-100 text-sm font-semibold mb-2">Describe the issue (rough notes)</label>
+                    <textarea id="aiInput" rows="3" placeholder="e.g., huge pothole on main street causing traffic jams since monday" 
+                        class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-brand-400 focus:bg-white/10 transition resize-none"></textarea>
+                </div>
+                
+                <div class="flex justify-end">
+                    <button onclick="generateReport()" id="aiBtn" class="px-8 py-3 bg-white text-brand-900 font-bold rounded-xl shadow-lg hover:bg-brand-50 transition transform hover:-translate-y-1 flex items-center gap-2">
+                        <span>Draft Report</span>
+                        <i class="fa-solid fa-wand-magic-sparkles text-brand-600"></i>
+                    </button>
+                </div>
+
+                <!-- AI Output Container -->
+                <div id="aiOutput" class="mt-8 hidden border-t border-white/10 pt-6">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div class="md:col-span-2">
+                            <div class="flex justify-between items-center mb-2">
+                                <h4 class="text-brand-200 text-xs font-bold uppercase tracking-wider">Formal Description</h4>
+                                <button onclick="readAloudText()" class="text-brand-300 hover:text-white transition text-xs font-bold flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg border border-white/10 shadow-sm">
+                                    <i class="fa-solid fa-volume-high"></i> Read Aloud
+                                </button>
+                            </div>
+                            <p id="outDescription" class="text-white text-lg leading-relaxed font-medium bg-black/20 p-4 rounded-lg">
+                                <!-- AI Text goes here -->
+                            </p>
+                        </div>
+                        <div class="space-y-6">
+                            <div>
+                                <h4 class="text-brand-200 text-xs font-bold uppercase tracking-wider mb-2">Suggested Category</h4>
+                                <div id="outCategory" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-500/20 text-blue-200 border border-blue-500/30">
+                                    <i class="fa-solid fa-tag"></i> <span>Roads</span>
+                                </div>
+                            </div>
+                            <div>
+                                <h4 class="text-brand-200 text-xs font-bold uppercase tracking-wider mb-2">Est. Priority</h4>
+                                <div id="outPriority" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-500/20 text-red-200 border border-red-500/30">
+                                    <i class="fa-solid fa-circle-exclamation"></i> <span>High</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- How It Works (Timeline) -->
+    <section class="py-24 bg-slate-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-20">
+                <h2 class="text-brand-600 font-bold tracking-wider uppercase text-sm mb-3">Workflow</h2>
+                <h3 class="text-4xl font-bold text-slate-900">From Report to Resolution</h3>
+            </div>
+
+            <div class="relative">
+                <!-- Connecting Line -->
+                <div class="hidden lg:block absolute top-12 left-0 w-full h-0.5 bg-slate-200"></div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12">
+                    <!-- Step 1 -->
+                    <div class="relative group p-4 rounded-2xl hover:bg-white hover:shadow-xl transition-all duration-300 hover:-translate-y-2 hover:scale-105 transform cursor-default">
+                        <div class="w-24 h-24 bg-white rounded-full border-4 border-slate-100 flex items-center justify-center text-3xl font-bold text-slate-300 mx-auto mb-8 relative z-10 shadow-sm group-hover:border-brand-500 group-hover:text-brand-600 group-hover:scale-110 transition duration-300 bg-white">
+                            1
+                        </div>
+                        <div class="text-center">
+                            <h4 class="text-xl font-bold text-slate-900 mb-3">Select Category</h4>
+                            <p class="text-slate-500">Choose from Road, Electricity, Water, or Sanitation issues.</p>
+                        </div>
+                    </div>
+
+                    <!-- Step 2 -->
+                    <div class="relative group p-4 rounded-2xl hover:bg-white hover:shadow-xl transition-all duration-300 hover:-translate-y-2 hover:scale-105 transform cursor-default">
+                        <div class="w-24 h-24 bg-white rounded-full border-4 border-slate-100 flex items-center justify-center text-3xl font-bold text-slate-300 mx-auto mb-8 relative z-10 shadow-sm group-hover:border-brand-500 group-hover:text-brand-600 group-hover:scale-110 transition duration-300 bg-white">
+                            2
+                        </div>
+                        <div class="text-center">
+                            <h4 class="text-xl font-bold text-slate-900 mb-3">Pin Location</h4>
+                            <p class="text-slate-500">Use the interactive map to mark the exact spot of the issue.</p>
+                        </div>
+                    </div>
+
+                    <!-- Step 3 -->
+                    <div class="relative group p-4 rounded-2xl hover:bg-white hover:shadow-xl transition-all duration-300 hover:-translate-y-2 hover:scale-105 transform cursor-default">
+                        <div class="w-24 h-24 bg-white rounded-full border-4 border-slate-100 flex items-center justify-center text-3xl font-bold text-slate-300 mx-auto mb-8 relative z-10 shadow-sm group-hover:border-brand-500 group-hover:text-brand-600 group-hover:scale-110 transition duration-300 bg-white">
+                            3
+                        </div>
+                        <div class="text-center">
+                            <h4 class="text-xl font-bold text-slate-900 mb-3">Add Details</h4>
+                            <p class="text-slate-500">Upload a photo and add a short description for context.</p>
+                        </div>
+                    </div>
+
+                    <!-- Step 4 -->
+                    <div class="relative group p-4 rounded-2xl hover:bg-white hover:shadow-xl transition-all duration-300 hover:-translate-y-2 hover:scale-105 transform cursor-default">
+                        <div class="w-24 h-24 bg-green-50 rounded-full border-4 border-green-300 flex items-center justify-center text-3xl font-bold text-green-500 mx-auto mb-8 relative z-10 shadow-sm group-hover:scale-110 group-hover:shadow-lg transition duration-300 group-hover:bg-green-100 group-hover:border-green-700 group-hover:text-green-700">
+                            <i class="fa-solid fa-check"></i>
+                        </div>
+                        <div class="text-center">
+                            <h4 class="text-xl font-bold text-slate-900 mb-3">Track & Solved</h4>
+                            <p class="text-slate-500">Get a unique ticket ID and watch the status change to "Resolved".</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Properties Showcase Section -->
+    <section class="py-24 bg-white relative overflow-hidden">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row justify-between items-end mb-16 gap-6">
+                <div class="max-w-2xl">
+                    <h2 class="text-indigo-600 font-bold tracking-wider uppercase text-sm mb-3">Live Real Estate</h2>
+                    <h3 class="text-4xl font-bold text-slate-900 leading-tight">Find Your Next Home <br>in Your Favorite Neighborhood.</h3>
+                </div>
+                <button onclick="window.location.href='properties.html'" class="px-6 py-3 rounded-2xl bg-indigo-50 text-indigo-600 font-bold hover:bg-indigo-600 hover:text-white transition-all duration-300 flex items-center gap-2 group">
+                    View All Listings <i class="fa-solid fa-arrow-right group-hover:translate-x-1 transition-transform"></i>
+                </button>
+            </div>
+
+            <div id="featuredPropertiesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <!-- Skeleton Loader -->
+                <div class="animate-pulse bg-slate-50 rounded-3xl h-96 border border-slate-100"></div>
+                <div class="animate-pulse bg-slate-50 rounded-3xl h-96 border border-slate-100 hidden md:block"></div>
+                <div class="animate-pulse bg-slate-50 rounded-3xl h-96 border border-slate-100 hidden lg:block"></div>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        async function loadFeaturedProperties() {
+            try {
+                const res = await fetch('/api/properties/public');
+                const props = await res.json();
+                const grid = document.getElementById('featuredPropertiesGrid');
+                
+                if (!props || props.length === 0) {
+                    grid.innerHTML = '<div class="col-span-full py-20 text-center text-slate-400 font-medium">No properties listed yet. Check back soon!</div>';
+                    return;
+                }
+
+                grid.innerHTML = '';
+                props.slice(0, 3).forEach(p => {
+                    const card = document.createElement('div');
+                    card.className = "bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden hover:shadow-2xl hover:shadow-indigo-500/10 hover:border-indigo-100 transition-all duration-300 hover:-translate-y-2 group cursor-pointer";
+                    card.onclick = () => window.location.href = 'properties.html';
+                    
+                    card.innerHTML = `
+                        <div class="h-56 relative overflow-hidden">
+                            <img src="${p.imageUrl || 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?q=80&w=800'}" 
+                                 class="w-full h-full object-cover group-hover:scale-110 transition duration-700">
+                            <div class="absolute top-4 right-4 px-3 py-1 bg-white/90 backdrop-blur rounded-full shadow-sm text-[10px] font-black uppercase text-indigo-600 tracking-tighter border border-indigo-100">
+                                ${p.status}
+                            </div>
+                            <div class="absolute bottom-4 left-4 px-4 py-2 bg-indigo-600 text-white rounded-xl font-bold shadow-lg">
+                                ₹ ${p.price.toLocaleString('en-IN')} / mo
+                            </div>
+                        </div>
+                        <div class="p-6">
+                            <div class="flex justify-between items-start mb-2">
+                                <h4 class="text-xl font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">${p.title}</h4>
+                            </div>
+                            <p class="text-sm text-slate-400 font-medium flex items-center gap-1.5 mb-6">
+                                <i class="fa-solid fa-location-dot text-indigo-400"></i> ${p.location}, ${p.city}
+                            </p>
+                            <div class="flex items-center justify-between pt-6 border-t border-slate-50">
+                                <span class="text-xs font-bold text-slate-500 flex items-center gap-2">
+                                    <i class="fa-solid fa-bed text-indigo-400"></i> ${p.bedrooms} BHK
+                                </span>
+                                <span class="text-indigo-600 font-bold text-xs">View Details &rarr;</span>
+                            </div>
+                        </div>
+                    `;
+                    grid.appendChild(card);
+                });
+            } catch (err) {
+                console.error('Failed to load properties:', err);
+            }
+        }
+        window.addEventListener('DOMContentLoaded', loadFeaturedProperties);
+
+        // --- AI Report Assistant Logic ---
+        async function generateReport() {
+            const input = document.getElementById('aiInput').value.trim();
+            const btn = document.getElementById('aiBtn');
+            const output = document.getElementById('aiOutput');
+            
+            if (!input) return;
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Generating...';
+            
+            try {
+                const res = await fetch('/api/ai/draft', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ input })
+                });
+                const data = await res.json();
+                
+                if (res.ok) {
+                    document.getElementById('outDescription').textContent = data.description;
+                    document.getElementById('outCategory').querySelector('span').textContent = data.category;
+                    document.getElementById('outPriority').querySelector('span').textContent = data.priority;
+                    
+                    // Update Colors for priority
+                    const priorityBox = document.getElementById('outPriority');
+                    if (data.priority === 'Critical') {
+                        priorityBox.className = "inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600/20 text-red-500 border border-red-500/30 font-bold animate-pulse";
+                    } else {
+                        priorityBox.className = "inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-yellow-500/20 text-yellow-200 border border-yellow-500/30";
+                    }
+
+                    output.classList.remove('hidden');
+                    output.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            } catch (err) {
+                console.error('AI Draft failed:', err);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<span>Draft Report</span> <i class="fa-solid fa-wand-magic-sparkles text-brand-600"></i>';
+            }
+        }
+
+        // --- Multilingual Voice Assistant Demo ---
+        const voiceBtn = document.getElementById('voiceBtn');
+        const voiceOutputContainer = document.getElementById('voiceOutputContainer');
+        const voiceOutput = document.getElementById('voiceOutput');
+        const languageSelect = document.getElementById('languageSelect');
+
+        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+            const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            const recognition = new Recognition();
+
+            recognition.continuous = false;
+            recognition.interimResults = false;
+
+            voiceBtn.addEventListener('click', () => {
+                recognition.lang = languageSelect.value;
+                recognition.start();
+                
+                voiceBtn.classList.add('animate-pulse', 'ring-4', 'ring-white/50');
+                voiceOutputContainer.classList.remove('hidden');
+                voiceOutput.innerHTML = '<i class="fa-solid fa-microphone animate-bounce mr-2"></i> Listening...';
+            });
+
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                voiceOutput.innerHTML = `<strong>"</strong>${transcript}<strong>"</strong>`;
+                document.getElementById('aiInput').value = transcript;
+                setTimeout(() => {
+                    voiceOutputContainer.classList.add('hidden');
+                    voiceBtn.classList.remove('animate-pulse', 'ring-4', 'ring-white/50');
+                }, 3000);
+            };
+
+            recognition.onerror = (event) => {
+                voiceOutput.textContent = "Error: " + event.error;
+                voiceBtn.classList.remove('animate-pulse', 'ring-4', 'ring-white/50');
+                setTimeout(() => voiceOutputContainer.classList.add('hidden'), 2000);
+            };
+
+            recognition.onend = () => {
+                voiceBtn.classList.remove('animate-pulse', 'ring-4', 'ring-white/50');
+            };
+        } else {
+            voiceBtn.disabled = true;
+            voiceBtn.textContent = "Voice Not Supported";
+        }
+
+        // --- Read Aloud (TTS) Logic ---
+        let voicesLoaded = false;
+        if (window.speechSynthesis) {
+            window.speechSynthesis.onvoiceschanged = () => {
+                window.speechSynthesis.getVoices();
+                voicesLoaded = true;
+            };
+        }
+
+        function readAloudText() {
+            const text = document.getElementById('outDescription').textContent.trim();
+            if (!text) return;
+
+            window.speechSynthesis.cancel(); // Stop any ongoing speech
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            const lang = document.getElementById('languageSelect').value;
+            utterance.lang = lang || 'en-IN';
+            
+            // Try to find a voice matching the language
+            const voices = window.speechSynthesis.getVoices();
+            const voice = voices.find(v => v.lang === utterance.lang) || voices.find(v => v.lang.startsWith(utterance.lang.substring(0, 2)));
+            if (voice) {
+                utterance.voice = voice;
+            }
+
+            // Adjust pitch/rate slightly for better sound if needed
+            utterance.rate = 0.9;
+            utterance.pitch = 1.0;
+
+            window.speechSynthesis.speak(utterance);
+        }
+
+        function animateValue(obj, start, end, duration) {
+            let startTimestamp = null;
+            const step = (timestamp) => {
+                if (!startTimestamp) startTimestamp = timestamp;
+                const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                obj.innerText = Math.floor(progress * (end - start) + start);
+                if (progress < 1) {
+                    window.requestAnimationFrame(step);
+                }
+            };
+            window.requestAnimationFrame(step);
+        }
+
+        async function loadPublicStats() {
+            try {
+                const res = await fetch('/api/stats/public');
+                const data = await res.json();
+                
+                const totalEl = document.getElementById('count-total');
+                const resolvedEl = document.getElementById('count-resolved');
+                const usersEl = document.getElementById('count-users');
+
+                if (totalEl) animateValue(totalEl, 0, data.totalReports, 2000);
+                if (resolvedEl) animateValue(resolvedEl, 0, data.resolvedCount, 2000);
+                if (usersEl) animateValue(usersEl, 0, data.totalUsers, 2000);
+                
+                // Also update the status modal if it exists
+                const modalTotal = document.getElementById('statTotalReports');
+                const modalResolved = document.getElementById('statResolvedReports');
+                if (modalTotal) modalTotal.textContent = data.totalReports;
+                if (modalResolved) modalResolved.textContent = data.resolvedCount;
+
+            } catch (err) {
+                console.error("Failed to load public stats:", err);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', loadPublicStats);
+    </script>
+
+    <!-- 📊 Platform Impact Statistics -->
+    <section class="py-24 bg-white relative overflow-hidden">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="bg-gradient-to-br from-brand-600 to-brand-900 rounded-[3rem] p-12 lg:p-20 text-white relative overflow-hidden shadow-2xl">
+                <!-- Background Accents -->
+                <div class="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 bg-white/10 rounded-full blur-3xl"></div>
+                <div class="absolute bottom-0 left-0 -ml-20 -mb-20 w-80 h-80 bg-brand-400/20 rounded-full blur-3xl"></div>
+
+                <div class="relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
+                    <div>
+                        <h2 class="text-brand-200 font-bold tracking-widest uppercase text-sm mb-4">Our Growing Impact</h2>
+                        <h3 class="text-4xl lg:text-5xl font-black mb-6 leading-tight">Numbers that speak <br>for themselves.</h3>
+                        <p class="text-brand-100 text-lg leading-relaxed mb-10 max-w-md">Every report filed is a step towards a more livable, safer city. Join thousands of citizens making a real difference today.</p>
+                        
+                        <div class="flex flex-wrap gap-4">
+                            <button onclick="window.location.href='report.html'" class="px-8 py-4 bg-white text-brand-700 font-bold rounded-2xl shadow-xl hover:bg-brand-50 transition transform hover:-translate-y-1">Get Started Now</button>
+                            <button onclick="window.location.href='heatmap.html'" class="px-8 py-4 bg-white/10 border border-white/20 text-white font-bold rounded-2xl hover:bg-white/20 transition backdrop-blur-sm">View Heatmap</button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-6">
+                        <div class="bg-white/10 backdrop-blur-lg rounded-3xl p-8 border border-white/10 hover:bg-white/20 transition-all duration-300 group">
+                            <div class="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center text-xl mb-4 group-hover:scale-110 transition">
+                                <i class="fa-solid fa-file-invoice"></i>
+                            </div>
+                            <div class="text-4xl font-black mb-1" id="count-total">0</div>
+                            <p class="text-brand-200 text-xs font-bold uppercase tracking-widest">Reports Filed</p>
+                        </div>
+                        <div class="bg-white/10 backdrop-blur-lg rounded-3xl p-8 border border-white/10 hover:bg-white/20 transition-all duration-300 group">
+                            <div class="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center text-xl mb-4 group-hover:scale-110 transition text-green-300">
+                                <i class="fa-solid fa-circle-check"></i>
+                            </div>
+                            <div class="text-4xl font-black mb-1" id="count-resolved">0</div>
+                            <p class="text-brand-200 text-xs font-bold uppercase tracking-widest">Issues Fixed</p>
+                        </div>
+                        <div class="bg-white/10 backdrop-blur-lg rounded-3xl p-8 border border-white/10 hover:bg-white/20 transition-all duration-300 group">
+                            <div class="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center text-xl mb-4 group-hover:scale-110 transition text-brand-300">
+                                <i class="fa-solid fa-users"></i>
+                            </div>
+                            <div class="text-4xl font-black mb-1" id="count-users">0</div>
+                            <p class="text-brand-200 text-xs font-bold uppercase tracking-widest">Active Citizens</p>
+                        </div>
+                        <div class="bg-white/10 backdrop-blur-lg rounded-3xl p-8 border border-white/10 hover:bg-white/20 transition-all duration-300 group">
+                            <div class="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center text-xl mb-4 group-hover:scale-110 transition text-yellow-300">
+                                <i class="fa-solid fa-bolt"></i>
+                            </div>
+                            <div class="text-4xl font-black mb-1">98%</div>
+                            <p class="text-brand-200 text-xs font-bold uppercase tracking-widest">Response Rate</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 text-slate-300 pt-20 pb-10 border-t border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16">
+                <!-- Branding -->
+                <div class="space-y-6">
+                    <div class="flex items-center gap-3 text-white group cursor-pointer">
+                        <div class="bg-brand-600 w-8 h-8 rounded-lg flex items-center justify-center group-hover:rotate-12 transition duration-300">
+                            <i class="fa-solid fa-city text-sm"></i>
+                        </div>
+                        <span class="font-bold text-xl tracking-tight group-hover:text-brand-400 transition">FixMyStreet</span>
+                    </div>
+                    <p class="text-slate-400 text-sm leading-relaxed">
+                        We are a non-profit initiative dedicated to improving urban infrastructure through citizen participation and transparency.
+                    </p>
+                </div>
+                
+                <!-- Links -->
+                <div>
+                    <h3 class="text-white font-bold text-lg mb-6">Platform</h3>
+                    <ul class="space-y-4 text-sm font-medium">
+                        <li><a href="index.html" class="hover:text-brand-400 transition flex items-center gap-2 group"><i class="fa-solid fa-chevron-right text-[10px] text-slate-600 group-hover:text-brand-400 group-hover:translate-x-1 transition-all"></i> Home</a></li>
+                        <li><a href="properties.html" class="hover:text-brand-400 transition flex items-center gap-2 group"><i class="fa-solid fa-chevron-right text-[10px] text-slate-600 group-hover:text-brand-400 group-hover:translate-x-1 transition-all"></i> Real Estate</a></li>
+                        <li><a href="report.html" class="hover:text-brand-400 transition flex items-center gap-2 group"><i class="fa-solid fa-chevron-right text-[10px] text-slate-600 group-hover:text-brand-400 group-hover:translate-x-1 transition-all"></i> Submit Report</a></li>
+                        <li><a href="dashboard.html" class="hover:text-brand-400 transition flex items-center gap-2 group"><i class="fa-solid fa-chevron-right text-[10px] text-slate-600 group-hover:text-brand-400 group-hover:translate-x-1 transition-all"></i> Track Status</a></li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="border-t border-slate-800 pt-8 flex flex-col md:flex-row justify-between items-center text-sm text-slate-500">
+                <p>&copy; 2026 FixMyStreet. All rights reserved.</p>
+            </div>
+        </div>
+    </footer>
+
+    <script src="header.js"></script>
+    <script>
+        // Mobile Menu Toggle
+        const btn = document.getElementById('mobile-menu-btn');
+        const menu = document.getElementById('mobile-menu');
+        const icon = btn.querySelector('i');
+
+        btn.addEventListener('click', () => {
+            menu.classList.toggle('hidden');
+            if (menu.classList.contains('hidden')) {
+                icon.classList.remove('fa-xmark');
+                icon.classList.add('fa-bars');
+            } else {
+                icon.classList.remove('fa-bars');
+                icon.classList.add('fa-xmark');
+            }
+        });
+
+        // Hide Navbar on Scroll
+        const navbar = document.getElementById('main-navbar');
+        let lastScrollTop = 0;
+
+        window.addEventListener('scroll', () => {
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            
+            if (scrollTop > lastScrollTop && scrollTop > 10) {
+                // Scroll Down
+                navbar.style.transform = 'translateY(-100%)';
+            } else {
+                // Scroll Up
+                navbar.style.transform = 'translateY(0)';
+            }
+            lastScrollTop = scrollTop <= 0 ? 0 : scrollTop;
+        });
+    </script>
+    <!-- PWA Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('ServiceWorker registration failed: ', err));
+            });
+        }
+    </script>
+
+    <!-- Cinematic Showcase Modal -->
+    <div id="showcaseModal" class="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-2xl invisible opacity-0 flex items-center justify-center p-4 sm:p-8 modal-backdrop">
+        <div class="relative w-full max-w-5xl aspect-video bg-slate-900 rounded-[2rem] overflow-hidden shadow-2xl border border-white/10 modal-content-anim">
+            <!-- Image Slide -->
+            <div id="showcaseSlide" class="absolute inset-0 showcase-bg bg-cover bg-center transition-all duration-1000 opacity-60"></div>
+            
+            <!-- Overlay Content -->
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent"></div>
+            
+            <div class="absolute bottom-0 left-0 right-0 p-8 sm:p-16 text-center">
+                <div id="showcaseContent" class="showcase-fade-in text-white">
+                    <h2 id="showcaseTitle" class="text-3xl sm:text-5xl font-black mb-4 tracking-tight">Your Neighborhood, Reimagined.</h2>
+                    <p id="showcaseDesc" class="text-lg sm:text-xl text-slate-300 max-w-2xl mx-auto font-medium leading-relaxed">The modern way to connect your voice directly to municipal authorities.</p>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <button onclick="closeModals()" class="absolute top-6 right-6 w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 text-white backdrop-blur-md flex items-center justify-center transition-all border border-white/20 z-20">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            
+            <div class="absolute bottom-0 left-0 h-1.5 bg-brand-500 z-30 progress-line" id="showcaseProgress"></div>
+        </div>
+    </div>
+
+    <!-- Help Modal -->
+    <div id="helpModal" class="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-md invisible opacity-0 flex items-center justify-center p-4 modal-backdrop">
+        <div class="bg-white w-full max-w-2xl rounded-[2.5rem] overflow-hidden shadow-2xl modal-content-anim">
+            <div class="p-8 md:p-12">
+                <div class="flex justify-between items-center mb-8">
+                    <div class="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center text-xl shadow-inner">
+                        <i class="fa-solid fa-circle-question"></i>
+                    </div>
+                    <button onclick="closeModals()" class="text-slate-400 hover:text-slate-900 transition"><i class="fa-solid fa-xmark text-xl"></i></button>
+                </div>
+                
+                <h2 class="text-3xl font-extrabold text-slate-900 mb-2">How to use FixMyStreet</h2>
+                <p class="text-slate-500 mb-10 font-medium">Empowering you to improve your neighborhood in 4 simple steps.</p>
+
+                <div class="space-y-8">
+                    <div class="flex gap-5">
+                        <div class="shrink-0 w-10 h-10 rounded-full bg-brand-600 text-white flex items-center justify-center font-black shadow-lg shadow-brand-500/30">1</div>
+                        <div>
+                            <h4 class="font-bold text-slate-900 text-lg">Spot a Problem</h4>
+                            <p class="text-slate-500 text-sm">See a pothole, broken streetlight, or garbage pile? Snap a clear photo of it.</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-5">
+                        <div class="shrink-0 w-10 h-10 rounded-full bg-brand-600 text-white flex items-center justify-center font-black shadow-lg shadow-brand-500/30">2</div>
+                        <div>
+                            <h4 class="font-bold text-slate-900 text-lg">Pin Accuracy</h4>
+                            <p class="text-slate-500 text-sm">Select "File Report" and use our interactive map to pin the exact location.</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-5">
+                        <div class="shrink-0 w-10 h-10 rounded-full bg-brand-600 text-white flex items-center justify-center font-black shadow-lg shadow-brand-500/30">3</div>
+                        <div>
+                            <h4 class="font-bold text-slate-900 text-lg">Submit details</h4>
+                            <p class="text-slate-500 text-sm">Add a short description. Our AI will help categorize and prioritize its severity.</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-5">
+                        <div class="shrink-0 w-10 h-10 rounded-full bg-brand-600 text-white flex items-center justify-center font-black shadow-lg shadow-brand-500/30">4</div>
+                        <div>
+                            <h4 class="font-bold text-slate-900 text-lg">Track Progress</h4>
+                            <p class="text-slate-500 text-sm">Visit your dashboard to see real-time updates as authorities resolve the issue.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-slate-50 p-6 text-center border-t border-slate-100">
+                <button onclick="closeModals()" class="px-10 py-3 bg-brand-600 text-white font-bold rounded-xl hover:bg-brand-700 transition shadow-lg shadow-brand-500/20">Got It!</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Status Modal (Platform Impact) -->
+    <div id="statusModal" class="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-md invisible opacity-0 flex items-center justify-center p-4 modal-backdrop">
+        <div class="bg-white w-full max-w-xl rounded-[2.5rem] overflow-hidden shadow-2xl modal-content-anim">
+            <div class="p-8 md:p-12 text-center">
+                <div class="w-20 h-20 bg-brand-50 text-brand-600 rounded-3xl flex items-center justify-center text-3xl mx-auto mb-6 shadow-sm border border-brand-100">
+                    <i class="fa-solid fa-chart-line"></i>
+                </div>
+                <h2 class="text-3xl font-black text-slate-900 mb-2 tracking-tight">Platform Impact</h2>
+                <p class="text-slate-500 font-medium mb-10">Real-time civic progress across your community.</p>
+
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <div class="bg-slate-50 p-5 rounded-2xl border border-slate-100">
+                        <div id="statTotalReports" class="text-3xl font-black text-brand-600 mb-1">...</div>
+                        <div class="text-[10px] uppercase tracking-widest font-bold text-slate-400">Total Reports</div>
+                    </div>
+                    <div class="bg-green-50 p-5 rounded-2xl border border-green-100">
+                        <div id="statResolvedReports" class="text-3xl font-black text-green-600 mb-1">...</div>
+                        <div class="text-[10px] uppercase tracking-widest font-bold text-green-400">Issues Resolved</div>
+                    </div>
+                </div>
+
+                <div class="bg-brand-900 text-white p-6 rounded-2xl text-left relative overflow-hidden group">
+                    <div class="absolute -right-4 -top-4 w-24 h-24 bg-brand-500/20 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700"></div>
+                    <div class="flex items-center gap-4 relative z-10">
+                        <div class="w-8 h-8 rounded-full bg-green-500 shadow-[0_0_15px_rgba(34,197,94,0.5)] animate-pulse flex items-center justify-center">
+                            <i class="fa-solid fa-check text-[10px] text-white"></i>
+                        </div>
+                        <div>
+                            <h4 class="font-bold text-white text-sm">System Status: Operational</h4>
+                            <p class="text-brand-300 text-[11px] font-medium leading-tight">Database syncing and resolution dispatching are active.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="px-10 pb-10">
+                <button onclick="closeModals()" class="w-full py-4 bg-slate-900 text-white font-bold rounded-2xl hover:bg-slate-800 transition shadow-xl">Close Dashboard</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Cinematic Showcase Logic ---
+        const showcaseData = [
+            { img: 'assets/slides/1-hero.png', title: 'Start Your Journey', desc: 'Civic participation is now at your fingertips. Simple, fast, and effective.' },
+            { img: 'assets/slides/2-report.png', title: 'Capture & Report', desc: 'Snapped a photo? Just upload it. Our system handles location and categorization automatically.' },
+            { img: 'assets/slides/3-dashboard.png', title: 'Full Transparency', desc: 'Track every update in real-time. See exactly when and how the issue is being resolved.' },
+            { img: 'assets/slides/4-properties.png', title: 'Building the Future', desc: 'Together, we are transforming our infrastructure into a modern civic ecosystem.' }
+        ];
+
+        let currentSlideIdx = 0;
+        let showTimeout;
+
+        function openShowcase() {
+            document.getElementById('showcaseModal').classList.add('modal-active');
+            document.body.style.overflow = 'hidden';
+            startShowcase();
+        }
+
+        function startShowcase() {
+            clearTimeout(showTimeout);
+            currentSlideIdx = 0;
+            updateShowcaseSlide();
+        }
+
+        function updateShowcaseSlide() {
+            const slide = showcaseData[currentSlideIdx];
+            const slideBg = document.getElementById('showcaseSlide');
+            const titleEl = document.getElementById('showcaseTitle');
+            const descEl  = document.getElementById('showcaseDesc');
+            const prog    = document.getElementById('showcaseProgress');
+
+            if (!slideBg || !titleEl || !descEl || !prog) return;
+
+            // Reset animations
+            prog.style.animation = 'none';
+            void prog.offsetHeight; // trigger reflow
+            prog.style.animation = 'progressRun 6s linear forwards';
+
+            slideBg.style.backgroundImage = `url('${slide.img}')`;
+            titleEl.textContent = slide.title;
+            descEl.textContent  = slide.desc;
+
+            // Trigger text animation
+            const content = document.getElementById('showcaseContent');
+            content.classList.remove('showcase-fade-in');
+            void content.offsetWidth;
+            content.classList.add('showcase-fade-in');
+
+            currentSlideIdx = (currentSlideIdx + 1) % showcaseData.length;
+            showTimeout = setTimeout(updateShowcaseSlide, 6000);
+        }
+
+        // --- Help & Status Modal Logic ---
+        function openHelp() {
+            document.getElementById('helpModal').classList.add('modal-active');
+            document.body.style.overflow = 'hidden';
+        }
+
+        async function openStatus() {
+            const modal = document.getElementById('statusModal');
+            modal.classList.add('modal-active');
+            document.body.style.overflow = 'hidden';
+            
+            try {
+                const res = await fetch('/api/reports/all');
+                const reports = await res.json();
+                const total = reports.length;
+                const resolved = reports.filter(r => r.status === 'Resolved').length;
+                
+                document.getElementById('statTotalReports').textContent = total;
+                document.getElementById('statResolvedReports').textContent = resolved;
+            } catch (err) {
+                document.getElementById('statTotalReports').textContent = '--';
+                document.getElementById('statResolvedReports').textContent = '--';
+            }
+        }
+
+        function closeModals() {
+            document.getElementById('showcaseModal').classList.remove('modal-active');
+            document.getElementById('helpModal').classList.remove('modal-active');
+            document.getElementById('statusModal').classList.remove('modal-active');
+            document.body.style.overflow = '';
+            clearTimeout(showTimeout);
+        }
+
+        // --- Event Listeners ---
+        window.addEventListener('keydown', (e) => { 
+            if (e.key === 'Escape') closeModals();
+        });
+        
+        [document.getElementById('showcaseModal'), document.getElementById('helpModal'), document.getElementById('statusModal')].forEach(m => {
+            if (!m) return;
+            m.addEventListener('click', (e) => { if (e.target === m) closeModals(); });
+        });
+    </script>
+</body>
+</html>
