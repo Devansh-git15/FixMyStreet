@@ -1,13 +1,19 @@
+require('dotenv').config();
 const { Pool } = require('pg');
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/fixmystreet',
-  ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false,
+  // Connection pool settings tuned for Render + Supabase free tier
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 5000,
 });
 
+// Log errors but DO NOT crash the server — the pool will recover automatically
 pool.on('error', (err) => {
-  console.error('Unexpected error on idle client', err);
-  process.exit(-1);
+  console.error('[DB] Unexpected error on idle PostgreSQL client:', err.message);
+  // NOTE: Do NOT call process.exit() here. Transient DB errors are recoverable.
 });
 
 console.log('✅ PostgreSQL Pool initialized.');
@@ -230,4 +236,6 @@ async function runMigrations() {
 
 initializeTables();
 
+// Export both the db wrapper (for routes) and the raw pool (for session store)
 module.exports = db;
+module.exports.pool = pool;

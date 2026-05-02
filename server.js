@@ -2,16 +2,22 @@ require("dotenv").config();
 const express    = require("express");
 const bodyParser = require("body-parser");
 const session    = require("express-session");
+const pgSession  = require("connect-pg-simple")(session);
 const cookieParser = require("cookie-parser");
 const bcrypt     = require("bcrypt");
 const helmet     = require("helmet");
 const path       = require("path");
 const nodemailer = require("nodemailer");
 const db         = require("./database");
+const { pool }   = require("./database");
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
 const SALT_ROUNDS = 10;
+const isProd = process.env.NODE_ENV === 'production';
+
+// Trust Render's reverse proxy so req.ip is correct and secure cookies work over HTTPS
+if (isProd) app.set('trust proxy', 1);
 
 // Health check for deployment monitoring
 app.get("/health", (req, res) => res.json({ status: "ok", time: new Date() }));
@@ -110,14 +116,21 @@ app.use(helmet({
 app.use(cookieParser());
 app.use(
   session({
+    // Use PostgreSQL to store sessions so they survive Render restarts
+    store: pool ? new pgSession({
+      pool,
+      tableName: 'session',
+      createTableIfMissing: true,
+    }) : undefined,
     secret: process.env.SESSION_SECRET || "fixmystreet-secret-key-change-in-production",
     resave: false,
     saveUninitialized: false,
     cookie: { 
       maxAge: 24 * 60 * 60 * 1000, // 24 hours
       httpOnly: true,
-      secure: false, // Set to false for local testing
-      sameSite: 'lax'
+      // Enable secure cookies on production (Render uses HTTPS)
+      secure: isProd,
+      sameSite: isProd ? 'none' : 'lax',
     },
   })
 );
