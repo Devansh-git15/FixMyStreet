@@ -241,7 +241,9 @@
                         <div class="w-16 h-16 bg-brand-100 text-brand-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner">
                             <i class="fa-solid fa-envelope-open-text text-2xl"></i>
                         </div>
-                        <p class="text-slate-500 text-sm">We've sent a 6-digit code to <br><span id="userEmailDisplay" class="font-bold text-slate-700"></span></p>
+                        <p id="otpSentText" class="text-slate-500 text-sm">We've sent a 6-digit code to <br><span id="userEmailDisplay" class="font-bold text-slate-700"></span></p>
+                        <p id="otpEmailHint" class="hidden mt-3 text-left text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed"></p>
+                        <a id="otpPreviewLink" href="#" target="_blank" rel="noopener" class="hidden mt-2 inline-block text-xs text-brand-600 font-bold hover:underline">Open dev email preview</a>
                     </div>
 
                     <div class="space-y-1">
@@ -296,8 +298,29 @@
         
         // OTP Elements
         const userEmailDisplay = document.getElementById('userEmailDisplay');
+        const otpSentText     = document.getElementById('otpSentText');
+        const otpEmailHint    = document.getElementById('otpEmailHint');
+        const otpPreviewLink  = document.getElementById('otpPreviewLink');
         const resendOtpBtn    = document.getElementById('resendOtpBtn');
         const resendTimerEl   = document.getElementById('resendTimer');
+
+        const showOtpDeliveryStatus = (data) => {
+            otpEmailHint.classList.add('hidden');
+            otpPreviewLink.classList.add('hidden');
+            if (data.emailSent) {
+                otpSentText.innerHTML = `We've sent a 6-digit code to <br><span class="font-bold text-slate-700">${currentUserEmail}</span>`;
+                if (data.previewUrl) {
+                    otpPreviewLink.href = data.previewUrl;
+                    otpPreviewLink.classList.remove('hidden');
+                }
+            } else {
+                otpSentText.innerHTML = `Enter the 6-digit code for <br><span class="font-bold text-slate-700">${currentUserEmail}</span>`;
+                if (data.emailHint) {
+                    otpEmailHint.textContent = data.emailHint;
+                    otpEmailHint.classList.remove('hidden');
+                }
+            }
+        };
         
         let currentUserEmail = '';
         let resendInterval;
@@ -353,6 +376,7 @@
                 });
                 const data = await response.json();
                 if(response.ok) {
+                    showOtpDeliveryStatus(data);
                     showError(data.message || 'OTP resent successfully!', true);
                 } else {
                     showError(data.error);
@@ -410,6 +434,7 @@
                 if (response.ok && data.requiresOtp) {
                     currentUserEmail = email;
                     userEmailDisplay.textContent = email;
+                    showOtpDeliveryStatus(data);
                     
                     // Show OTP Form with explicit ID updates for testing
                     signupForm.classList.add('hidden');

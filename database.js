@@ -107,21 +107,36 @@ async function getColumnMap(table) {
   return map;
 }
 
+function isDuplicateColumnError(err) {
+  return err && (err.code === '42701' || /already exists/i.test(err.message));
+}
+
 /** Add or rename a column so the app always sees camelCase (e.g. "userId"). */
 async function ensureColumn(table, camelName, pgType) {
   if (!(await tableExists(table))) return;
   const map = await getColumnMap(table);
   const lower = camelName.toLowerCase();
-  if (!map.has(lower)) {
-    await pool.query(`ALTER TABLE ${table} ADD COLUMN "${camelName}" ${pgType}`);
-    console.log(`[DB] Added ${table}."${camelName}"`);
-    return;
-  }
-  const actual = map.get(lower);
-  if (actual !== camelName) {
+
+  try {
+    if (!map.has(lower)) {
+      await pool.query(
+        `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS "${camelName}" ${pgType}`
+      );
+      console.log(`[DB] Added ${table}."${camelName}"`);
+      return;
+    }
+    const actual = map.get(lower);
+    if (actual === camelName) return;
+
+    // e.g. imageurl → "imageUrl" (skip rename if target name already present)
+    if (actual.toLowerCase() === camelName.toLowerCase()) return;
+
     const from = /[A-Z]/.test(actual) ? `"${actual}"` : actual;
     await pool.query(`ALTER TABLE ${table} RENAME COLUMN ${from} TO "${camelName}"`);
     console.log(`[DB] Renamed ${table}.${actual} → "${camelName}"`);
+  } catch (err) {
+    if (isDuplicateColumnError(err)) return;
+    throw err;
   }
 }
 
@@ -145,6 +160,8 @@ async function createIndexSafe(table, columnName, indexName) {
 const SCHEMA_COLUMNS = {
   users: [
     ['fullName', 'TEXT'],
+    ['phone', 'TEXT'],
+    ['city', 'TEXT'],
     ['avatarUrl', 'TEXT'],
     ['isVerified', 'INTEGER DEFAULT 0'],
     ['accountStatus', "TEXT DEFAULT 'active'"],
@@ -155,7 +172,11 @@ const SCHEMA_COLUMNS = {
     ['complaintId', 'TEXT'],
     ['userId', 'INTEGER'],
     ['issueType', 'TEXT'],
+    ['latitude', 'DOUBLE PRECISION'],
+    ['longitude', 'DOUBLE PRECISION'],
+    ['priority', "TEXT DEFAULT 'Medium'"],
     ['imageUrl', 'TEXT'],
+    ['visibility', "TEXT DEFAULT 'public'"],
     ['targetBrokerId', 'INTEGER'],
     ['assignedTo', 'INTEGER'],
     ['resolvedAt', 'TEXT'],
@@ -169,6 +190,7 @@ const SCHEMA_COLUMNS = {
   properties: [
     ['brokerId', 'INTEGER'],
     ['imageUrl', 'TEXT'],
+    ['remarks', 'TEXT'],
     ['createdAt', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP'],
   ],
   status_history: [
@@ -367,7 +389,6 @@ async function initializeTables() {
         `));
 
         await repairAllSchemas();
-        await runMigrations();
         await createIndexesSafely();
 
         console.log('✅ PostgreSQL Tables and Indexes initialized successfully.');
@@ -386,44 +407,6 @@ async function initializeTables() {
         }
     } catch (err) {
         console.error('❌ Database Initialization Error:', err.message);
-    }
-}
-
-async function runMigrations() {
-    const migrations = [
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS complaintId  TEXT`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS userId       INTEGER`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS issueType    TEXT`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS updatedAt    TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
-        `ALTER TABLE comments ADD COLUMN IF NOT EXISTS reportId    INTEGER`,
-        `ALTER TABLE comments ADD COLUMN IF NOT EXISTS userId      INTEGER`,
-        `ALTER TABLE comments ADD COLUMN IF NOT EXISTS createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS latitude    DOUBLE PRECISION`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS longitude   DOUBLE PRECISION`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS priority    TEXT DEFAULT 'Medium'`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS imageUrl    TEXT`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS visibility  TEXT DEFAULT 'public'`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS targetBrokerId INTEGER`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS assignedTo  INTEGER`,
-        `ALTER TABLE reports ADD COLUMN IF NOT EXISTS resolvedAt  TEXT`,
-        `ALTER TABLE users   ADD COLUMN IF NOT EXISTS phone       TEXT`,
-        `ALTER TABLE users   ADD COLUMN IF NOT EXISTS city        TEXT`,
-        `ALTER TABLE users   ADD COLUMN IF NOT EXISTS avatarUrl   TEXT`,
-        `ALTER TABLE users   ADD COLUMN IF NOT EXISTS isVerified  INTEGER DEFAULT 0`,
-        `ALTER TABLE users   ADD COLUMN IF NOT EXISTS accountStatus TEXT DEFAULT 'active'`,
-        `ALTER TABLE users   ADD COLUMN IF NOT EXISTS createdAt   TEXT`,
-        `ALTER TABLE users   ADD COLUMN IF NOT EXISTS updatedAt   TEXT`,
-        `ALTER TABLE properties ADD COLUMN IF NOT EXISTS remarks    TEXT`,
-        `ALTER TABLE otps ADD COLUMN IF NOT EXISTS expiresAt   TEXT`,
-        `ALTER TABLE otps ADD COLUMN IF NOT EXISTS createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
-    ];
-
-    for (const sql of migrations) {
-        try {
-            await pool.query(convertQuery(sql));
-        } catch (e) {
-            // Ignore column already exists
-        }
     }
 }
 

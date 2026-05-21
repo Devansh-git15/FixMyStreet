@@ -22,6 +22,21 @@ if (isProd) app.set('trust proxy', 1);
 // Health check for deployment monitoring
 app.get("/health", (req, res) => res.json({ status: "ok", time: new Date() }));
 
+app.get("/health/email", (req, res) => {
+  const mask = (addr) =>
+    addr ? addr.replace(/(^.).+(@.+$)/, "$1***$2") : null;
+  res.json({
+    configured: emailConfigured,
+    user: mask(emailCreds.user),
+    verifyFailed: emailVerifyError || null,
+    hint: !emailConfigured
+      ? "Set EMAIL_USER and EMAIL_PASS (or EMAIL_ID / EMAIL_PASSWORD) on Render."
+      : emailVerifyError
+        ? "SMTP login failed — use Gmail App Password with 2FA, not normal password."
+        : "OK",
+  });
+});
+
 // ── Simple in-memory rate limiter for auth routes ────────────────────────────
 const rateLimitStore = new Map();
 function authRateLimit(req, res, next) {
@@ -59,43 +74,187 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 // ── Nodemailer Setup ──────────────────────────────────────────────────────────
-let transporter;
-if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-  transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS
-    }
-  });
-  console.log("📨 Real Gmail Server ready. Emails will be sent to the inbox!");
-} else {
-  nodemailer.createTestAccount().then(account => {
-    transporter = nodemailer.createTransport({
-      host: account.smtp.host,
-      port: account.smtp.port,
-      secure: account.smtp.secure,
-      auth: { user: account.user, pass: account.pass }
-    });
-    console.log("📨 Ethereal Mock Email Server ready.");
-  }).catch(err => console.error("Nodemailer init error:", err));
+function getEmailCredentials() {
+  const user = (
+    process.env.EMAIL_USER ||
+    process.env.EMAIL_ID ||
+    process.env.GMAIL_USER ||
+    ""
+  ).trim();
+  let pass = (
+    process.env.EMAIL_PASS ||
+    process.env.EMAIL_PASSWORD ||
+    process.env.GMAIL_APP_PASSWORD ||
+    ""
+  ).trim().replace(/\s+/g, "");
+  return { user, pass };
 }
 
-function sendOTP(email, otp) {
-  if (!transporter) return console.log(`[FALLBACK] OTP for ${email}: ${otp}`);
-  
-  const mailOptions = {
-    from: process.env.EMAIL_USER || '"FixMyStreet Auth" <no-reply@fixmystreet.local>',
-    to: email,
-    subject: "Your OTP for FixMyStreet",
-    html: `<p>Your OTP code is <b>${otp}</b>.</p><p>It will expire in 10 minutes.</p>`
-  };
-  
-  transporter.sendMail(mailOptions, (err, info) => {
-    if (err) return console.error('Error sending email:', err);
-    console.log(`🔑 DEVELOPMENT OTP CODE: ${otp}`);
-    console.log('📧 Mock Email Sent! Preview URL: %s', nodemailer.getTestMessageUrl(info));
+const emailCreds = getEmailCredentials();
+const emailConfigured = !!(emailCreds.user && emailCreds.pass);
+let transporter = null;
+let transporterInit = null;
+let emailVerifyError = null;
+
+function buildMailTransport() {
+  const { user, pass } = emailCreds;
+
+  if (process.env.EMAIL_HOST) {
+    const port = parseInt(process.env.EMAIL_PORT || "587", 10);
+    return nodemailer.createTransport({
+      host: process.env.EMAIL_HOST,
+      port,
+      secure: process.env.EMAIL_SECURE === "true" || port === 465,
+      auth: { user, pass },
+      tls: { minVersion: "TLSv1.2" },
+    });
+  }
+
+  // Explicit Gmail SMTP (more reliable on Render than service: "gmail")
+  const host = process.env.EMAIL_SMTP_HOST || "smtp.gmail.com";
+  const port = parseInt(process.env.EMAIL_PORT || "587", 10);
+  const secure = process.env.EMAIL_SECURE === "true" || port === 465;
+
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user, pass },
+    ...(secure
+      ? {}
+      : { requireTLS: true, tls: { minVersion: "TLSv1.2" } }),
   });
+}
+
+function initTransporter() {
+  if (transporterInit) return transporterInit;
+
+  if (emailConfigured) {
+    transporter = buildMailTransport();
+    console.log(`📨 SMTP configured for ${emailCreds.user} (host: ${process.env.EMAIL_HOST || "smtp.gmail.com"})`);
+
+    transporterInit = transporter
+      .verify()
+      .then(() => {
+        emailVerifyError = null;
+        console.log("✅ [EMAIL] SMTP login verified — OTP emails can be sent.");
+        return transporter;
+      })
+      .catch((err) => {
+        emailVerifyError = err.message;
+        console.error("❌ [EMAIL] SMTP verify failed:", err.message);
+        if (err.code) console.error("   code:", err.code);
+        if (err.response) console.error("   response:", err.response);
+        console.error(
+          "   Fix: use a Gmail App Password (not your normal password), 2FA enabled, vars named EMAIL_USER + EMAIL_PASS on Render."
+        );
+        return transporter;
+      });
+    return transporterInit;
+  }
+
+  if (isProd) {
+    const partial = ["EMAIL_USER", "EMAIL_ID", "EMAIL_PASS", "EMAIL_PASSWORD"].filter((k) => process.env[k]);
+    console.warn(
+      "⚠️  EMAIL_USER + EMAIL_PASS not set — OTPs are NOT emailed. Add them in Render → Environment (Gmail App Password)."
+    );
+    if (partial.length) {
+      console.warn(`   Found env keys [${partial.join(", ")}] but need BOTH user and app password.`);
+    }
+    transporterInit = Promise.resolve(null);
+    return transporterInit;
+  }
+
+  transporterInit = nodemailer
+    .createTestAccount()
+    .then((account) => {
+      transporter = nodemailer.createTransport({
+        host: account.smtp.host,
+        port: account.smtp.port,
+        secure: account.smtp.secure,
+        auth: { user: account.user, pass: account.pass },
+      });
+      console.log("📨 Ethereal mock email ready (local dev only).");
+      return transporter;
+    })
+    .catch((err) => {
+      console.error("Nodemailer init error:", err);
+      return null;
+    });
+  return transporterInit;
+}
+
+initTransporter();
+
+function logOtpForAdmin(email, otp) {
+  console.log(`[OTP] ${email} → ${otp} (valid 10 minutes)`);
+}
+
+/** @returns {Promise<{ok:boolean, previewUrl?:string, reason?:string}>} */
+async function sendOTP(email, otp) {
+  const from =
+    process.env.EMAIL_FROM ||
+    emailCreds.user ||
+    '"FixMyStreet" <no-reply@fixmystreet.local>';
+
+  const mailOptions = {
+    from,
+    to: email,
+    subject: "Your FixMyStreet verification code",
+    text: `Your verification code is ${otp}. It expires in 10 minutes.`,
+    html: `<p>Your verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+  };
+
+  try {
+    const t = await initTransporter();
+    if (!t) {
+      logOtpForAdmin(email, otp);
+      return { ok: false, reason: "not_configured" };
+    }
+
+    const info = await t.sendMail(mailOptions);
+    const previewUrl = nodemailer.getTestMessageUrl(info);
+    if (previewUrl) {
+      console.log(`[OTP] Ethereal preview for ${email}: ${previewUrl}`);
+    } else {
+      console.log(`[OTP] Email sent to ${email}`);
+    }
+    if (!isProd) logOtpForAdmin(email, otp);
+    return { ok: true, previewUrl: previewUrl || undefined };
+  } catch (err) {
+    console.error("[OTP] Email send failed:", err.message);
+    if (err.code) console.error("[OTP] code:", err.code);
+    if (err.response) console.error("[OTP] SMTP:", err.response);
+    logOtpForAdmin(email, otp);
+    return { ok: false, reason: "send_failed", error: err.message };
+  }
+}
+
+function otpResponsePayload(emailResult) {
+  if (emailResult.ok) {
+    return {
+      message: "OTP sent to your email. Check your inbox and spam folder.",
+      requiresOtp: true,
+      emailSent: true,
+      previewUrl: emailResult.previewUrl || undefined,
+    };
+  }
+  const smtpHint = emailResult.error
+    ? `SMTP error: ${emailResult.error}`
+    : emailVerifyError
+      ? `SMTP error: ${emailVerifyError}`
+      : null;
+
+  return {
+    message: "Account created. Email could not be sent — see instructions below.",
+    requiresOtp: true,
+    emailSent: false,
+    emailHint: smtpHint
+      ? `${smtpHint} Use a Gmail App Password (16 chars, no spaces) in EMAIL_PASS — not your normal Gmail password. Check Render Logs for [OTP] code.`
+      : isProd
+        ? "Set EMAIL_USER and EMAIL_PASS on Render (Gmail App Password). Until fixed, find your code in Render → Logs as [OTP] your@email.com → 123456."
+        : "Set EMAIL_USER and EMAIL_PASS in .env, or read [OTP] in the server terminal.",
+  };
 }
 
 // ── Middleware ────────────────────────────────────────────────────────────────
@@ -207,8 +366,9 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
       const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
       db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
         if (err) return res.status(500).json({ error: dbErrorMessage(err) });
-        sendOTP(email, otp);
-        res.status(201).json({ message: "OTP sent to email.", requiresOtp: true });
+        sendOTP(email, otp).then((result) => {
+          res.status(201).json(otpResponsePayload(result));
+        });
       });
     };
 
@@ -293,8 +453,9 @@ app.post("/api/auth/resend-otp", (req, res) => {
   
   db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
       if (err) return res.status(500).json({ error: dbErrorMessage(err) });
-      sendOTP(email, otp);
-      res.json({ message: "A new OTP has been sent." });
+      sendOTP(email, otp).then((result) => {
+        res.json(otpResponsePayload(result));
+      });
   });
 });
 
