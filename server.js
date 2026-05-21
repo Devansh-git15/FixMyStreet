@@ -1,4 +1,4 @@
-require("dotenv").config();
+require("./loadEnv").loadEnvironment();
 const express    = require("express");
 const bodyParser = require("body-parser");
 const session    = require("express-session");
@@ -19,22 +19,32 @@ const isProd = process.env.NODE_ENV === 'production';
 // Trust Render's reverse proxy so req.ip is correct and secure cookies work over HTTPS
 if (isProd) app.set('trust proxy', 1);
 
-// Health check for deployment monitoring
-app.get("/health", (req, res) => res.json({ status: "ok", time: new Date() }));
-
-app.get("/health/email", (req, res) => {
+// Health checks (also under /api/health/* for clarity)
+function emailHealthPayload() {
   const mask = (addr) =>
     addr ? addr.replace(/(^.).+(@.+$)/, "$1***$2") : null;
-  res.json({
+  return {
+    status: "ok",
+    time: new Date().toISOString(),
     configured: emailConfigured,
     user: mask(emailCreds.user),
     verifyFailed: emailVerifyError || null,
     hint: !emailConfigured
-      ? "Set EMAIL_USER and EMAIL_PASS (or EMAIL_ID / EMAIL_PASSWORD) on Render."
+      ? "Set EMAIL_USER and EMAIL_PASS in Render → Environment (Gmail App Password)."
       : emailVerifyError
-        ? "SMTP login failed — use Gmail App Password with 2FA, not normal password."
+        ? "SMTP login failed — use Gmail App Password with 2FA, not your normal password."
         : "OK",
-  });
+  };
+}
+
+app.get("/health", (req, res) => res.json({ status: "ok", time: new Date() }));
+app.get("/health/email", (req, res) => res.json(emailHealthPayload()));
+app.get("/api/health", (req, res) => res.json({ status: "ok", time: new Date() }));
+app.get("/api/health/email", (req, res) => res.json(emailHealthPayload()));
+
+// Home page (explicit so / always works on Render)
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
 // ── Simple in-memory rate limiter for auth routes ────────────────────────────
@@ -184,7 +194,22 @@ function initTransporter() {
   return transporterInit;
 }
 
-initTransporter();
+function logStartupEnvStatus() {
+  const on = (v) => (v ? "✓" : "✗");
+  const mask = (s) => (s ? s.replace(/(^.).+(@.+$)/, "$1***$2") : "(not set)");
+  console.log("[ENV] Configuration check:");
+  console.log(`  DATABASE_URL     ${on(process.env.DATABASE_URL)}`);
+  console.log(`  NODE_ENV         ${process.env.NODE_ENV || "(not set)"}`);
+  console.log(`  SESSION_SECRET   ${on(process.env.SESSION_SECRET)}`);
+  console.log(`  EMAIL_USER         ${on(emailCreds.user)} ${mask(emailCreds.user)}`);
+  console.log(`  EMAIL_PASS         ${on(emailCreds.pass)}`);
+  if (process.env.RENDER && !process.env.DATABASE_URL) {
+    console.error("  → Add DATABASE_URL in Render → Environment, then redeploy.");
+  }
+  if (process.env.RENDER && !emailConfigured) {
+    console.warn("  → Add EMAIL_USER + EMAIL_PASS in Render → Environment for OTP emails.");
+  }
+}
 
 function logOtpForAdmin(email, otp) {
   console.log(`[OTP] ${email} → ${otp} (valid 10 minutes)`);
@@ -373,7 +398,8 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
     };
 
     if (row) {
-      if (row.isVerified === 1) {
+      // Use truthy check: PostgreSQL returns boolean true, SQLite returns integer 1
+      if (row.isVerified) {
         return res.status(400).json({ error: "Email already registered." });
       }
       
@@ -468,11 +494,12 @@ app.post("/api/auth/login", authRateLimit, (req, res) => {
   db.get("SELECT * FROM users WHERE email = ?", [email], (err, user) => {
     if (err)   return res.status(500).json({ error: dbErrorMessage(err) });
     if (!user) return res.status(400).json({ error: "Invalid credentials." });
-    
-    if (user.isVerified === 0) {
+
+    // Use falsy check: PostgreSQL returns boolean false, SQLite returns integer 0
+    if (!user.isVerified) {
       return res.status(403).json({ error: "Your account is not verified. Please verify your email first." });
     }
-    
+
     if (user.accountStatus === 'suspended') {
       return res.status(403).json({ error: "Your account has been temporarily suspended." });
     }
@@ -480,21 +507,42 @@ app.post("/api/auth/login", authRateLimit, (req, res) => {
       return res.status(403).json({ error: "Your account has been permanently deactivated." });
     }
 
-    bcrypt.compare(password, user.password, (err, match) => {
+    bcrypt.compare(password, user.password, (bcryptErr, match) => {
+      if (bcryptErr) {
+        console.error('[AUTH] bcrypt error:', bcryptErr.message);
+        return res.status(500).json({ error: "Server error during authentication." });
+      }
       if (!match) return res.status(400).json({ error: "Invalid credentials." });
 
       req.session.userId   = user.id;
       req.session.role     = user.role;
       req.session.fullName = user.fullName;
 
-      console.log(`[DEBUG] Login successful for: ${user.email} (ID: ${user.id}, Role: ${user.role})`);
-      
-      req.session.save((err) => {
-        if (err) console.error("[DEBUG] Session save error:", err);
-        res.json({
-          message:  "Logged in successfully.",
-          redirect: user.role === "admin" ? "/admin.html" : "/dashboard.html",
-        });
+      console.log(`[AUTH] Login OK: ${user.email} (ID: ${user.id}, Role: ${user.role})`);
+
+      // Guard against session.save hanging indefinitely
+      let responded = false;
+      const saveTimeout = setTimeout(() => {
+        if (!responded) {
+          responded = true;
+          console.error('[AUTH] session.save() timed out — responding anyway');
+          res.json({
+            message:  "Logged in successfully.",
+            redirect: user.role === "admin" ? "/admin.html" : "/dashboard.html",
+          });
+        }
+      }, 8000);
+
+      req.session.save((saveErr) => {
+        clearTimeout(saveTimeout);
+        if (saveErr) console.error('[AUTH] Session save error:', saveErr.message);
+        if (!responded) {
+          responded = true;
+          res.json({
+            message:  "Logged in successfully.",
+            redirect: user.role === "admin" ? "/admin.html" : "/dashboard.html",
+          });
+        }
       });
     });
   });
@@ -510,18 +558,15 @@ app.post("/api/auth/logout", (req, res) => {
 
 // GET /api/auth/me
 app.get("/api/auth/me", (req, res) => {
-  console.log(`[DEBUG] /api/auth/me check. Session ID: ${req.sessionID}, UserID in session: ${req.session.userId}`);
   if (req.session.userId) {
     db.get("SELECT id, role, fullName FROM users WHERE id = ?", [req.session.userId], (err, user) => {
       if (err) {
-        console.error("[DEBUG] DB Error in /api/auth/me:", err.message);
+        console.error('[AUTH] /api/auth/me DB error:', err.message);
         return res.json({ loggedIn: false });
       }
       if (!user) {
-        console.warn(`[DEBUG] User ID ${req.session.userId} not found in database.`);
         return res.json({ loggedIn: false });
       }
-      console.log(`[DEBUG] Auth check PASSED for: ${user.fullName}`);
       res.json({
         loggedIn: true,
         userId:   user.id,
@@ -530,7 +575,6 @@ app.get("/api/auth/me", (req, res) => {
       });
     });
   } else {
-    console.log("[DEBUG] Auth check FAILED: No userId in session.");
     res.json({ loggedIn: false });
   }
 });
@@ -1173,6 +1217,18 @@ app.get("/api/reports/public", (req, res) => {
   );
 });
 
+// JSON 404 for API/health (avoid plain "Not Found" HTML for diagnostic URLs)
+app.use((req, res, next) => {
+  if (req.path.startsWith("/api/") || req.path.startsWith("/health")) {
+    return res.status(404).json({
+      error: "not found",
+      path: req.path,
+      hint: "Try /api/health/email or open /status.html in your browser.",
+    });
+  }
+  next();
+});
+
 // Global Error Handler to catch any unhandled express errors instead of crashing
 app.use((err, req, res, next) => {
   console.error("Unhandled Server Error:", err);
@@ -1189,11 +1245,22 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error("CRITICAL: Unhandled Rejection at:", promise, "reason:", reason);
 });
 
-db.initPromise.then(() => {
-  app.listen(PORT, () => {
-    console.log(`🚀 FixMyStreet server running at http://localhost:${PORT}`);
+logStartupEnvStatus();
+
+Promise.all([db.initPromise, initTransporter()])
+  .then(() => {
+    app.listen(PORT, "0.0.0.0", () => {
+      const url = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
+      console.log(`🚀 FixMyStreet server running at ${url}`);
+      console.log(`   Health: ${url}/health`);
+      console.log(`   Email:  ${url}/api/health/email`);
+      console.log(`   Status: ${url}/status.html`);
+      if (emailVerifyError) {
+        console.warn("⚠️  Server is up but email is NOT working — fix EMAIL_PASS (Gmail App Password).");
+      }
+    });
+  })
+  .catch((err) => {
+    console.error("CRITICAL: Startup failed:", err.message || err);
+    process.exit(1);
   });
-}).catch(err => {
-  console.error("CRITICAL: Failed to initialize database:", err);
-  process.exit(1);
-});

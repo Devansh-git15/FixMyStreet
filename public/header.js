@@ -41,15 +41,15 @@ async function authGuard(options = { requireLogin: false, requireAdmin: false, r
     const user = await fetchUserState();
 
     if (options.requireLogin && !user.loggedIn) {
-        window.location.href = 'login.html';
+        window.location.href = '/login.html';
         return null;
     }
     if (options.requireAdmin && user.role !== 'admin') {
-        window.location.href = 'dashboard.html';
+        window.location.href = '/dashboard.html';
         return null;
     }
     if (options.requireBroker && user.role !== 'broker' && user.role !== 'admin') {
-        window.location.href = 'dashboard.html';
+        window.location.href = '/dashboard.html';
         return null;
     }
     return user;
@@ -243,7 +243,7 @@ async function handleLogout() {
         const res = await fetch('/api/auth/logout', { method: 'POST' });
         if (res.ok) {
             window.userState.data = { loggedIn: false };
-            window.location.href = 'index.html';
+            window.location.href = '/index.html';
         }
     } catch (err) {
         console.error("Logout failed:", err);

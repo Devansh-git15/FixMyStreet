@@ -148,6 +148,14 @@
             submitBtn.disabled = true;
             submitBtn.innerText = 'Signing In...';
 
+            // Safety net: re-enable button if no response within 20 seconds
+            const timeoutId = setTimeout(() => {
+                submitBtn.disabled = false;
+                submitBtn.innerText = 'Sign In';
+                errorMsg.textContent = 'Request timed out. Please check your connection and try again.';
+                errorMsg.classList.remove('hidden');
+            }, 20000);
+
             try {
                 const response = await fetch('/api/auth/login', {
                     method: 'POST',
@@ -155,37 +163,37 @@
                     body: JSON.stringify({ email, password })
                 });
 
+                clearTimeout(timeoutId);
                 const data = await response.json();
 
                 if (response.ok) {
-                    window.location.href = data.redirect || 'dashboard.html';
-                } else {
-                    if (response.status === 403 && data.error.includes('verify your email')) {
-                        // User needs to verify OTP
-                        currentUserEmail = email;
-                        
-                        // Automatically trigger resend to make sure they have a fresh code
-                        fetch('/api/auth/resend-otp', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ email })
-                        });
+                    window.location.href = data.redirect || '/dashboard.html';
+                } else if (response.status === 403 && data.error && data.error.includes('not verified')) {
+                    // Account exists but email not verified — show OTP step
+                    currentUserEmail = email;
+                    
+                    // Fire-and-forget: resend a fresh OTP
+                    fetch('/api/auth/resend-otp', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email })
+                    });
 
-                        document.getElementById('userEmailDisplay').textContent = email;
-                        form.classList.add('hidden');
-                        otpForm.classList.remove('hidden');
-                        document.querySelector('p.text-slate-500').textContent = 'Please verify your email to continue.';
-                        startResendTimer();
-                        errorMsg.classList.add('hidden'); // clear the error message to cleanly show OTP UI
-                    } else {
-                        errorMsg.textContent = data.error || 'Login failed';
-                        errorMsg.classList.remove('hidden');
-                        submitBtn.disabled = false;
-                        submitBtn.innerText = 'Sign In';
-                    }
+                    document.getElementById('userEmailDisplay').textContent = email;
+                    form.classList.add('hidden');
+                    otpForm.classList.remove('hidden');
+                    document.querySelector('p.text-slate-500').textContent = 'Please verify your email to continue.';
+                    startResendTimer();
+                    errorMsg.classList.add('hidden');
+                } else {
+                    errorMsg.textContent = data.error || 'Login failed. Please try again.';
+                    errorMsg.classList.remove('hidden');
+                    submitBtn.disabled = false;
+                    submitBtn.innerText = 'Sign In';
                 }
             } catch (err) {
-                errorMsg.textContent = 'Network error. Please try again.';
+                clearTimeout(timeoutId);
+                errorMsg.textContent = 'Network error. Please check your connection and try again.';
                 errorMsg.classList.remove('hidden');
                 submitBtn.disabled = false;
                 submitBtn.innerText = 'Sign In';

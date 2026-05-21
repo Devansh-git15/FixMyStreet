@@ -3,6 +3,7 @@
  * Usage: node createAdmin.js
  */
 
+require('./loadEnv').loadEnvironment();
 const db     = require('./database');
 const bcrypt = require('bcrypt');
 

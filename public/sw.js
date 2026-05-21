@@ -1,10 +1,10 @@
-const CACHE_NAME = 'fixmystreet-cache-v8';
+const CACHE_NAME = 'fixmystreet-cache-v9';
 const staticAssets = [
   '/',
   '/index.html',
   '/properties.html',
-  '/signup.html',
-  '/login.html',
+  // NOTE: login.html and signup.html are intentionally excluded from the cache.
+  // Auth pages must always be fetched fresh to avoid stale JavaScript bugs.
   '/profile.html',
   '/report.html',
   '/icon.svg',
@@ -36,8 +36,8 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // NEVER cache API calls — always use live network data
-  if (url.pathname.startsWith('/api/')) {
+  // NEVER cache API or health checks
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/health')) {
     event.respondWith(fetch(request));
     return;
   }

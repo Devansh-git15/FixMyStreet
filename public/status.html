@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FixMyStreet — Server Status</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 2rem auto; padding: 0 1rem; color: #1e293b; }
+    h1 { font-size: 1.25rem; }
+    .ok { color: #059669; font-weight: bold; }
+    .bad { color: #dc2626; font-weight: bold; }
+    pre { background: #f1f5f9; padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; }
+    a { color: #2563eb; }
+  </style>
+</head>
+<body>
+  <h1>FixMyStreet server status</h1>
+  <p id="load">Checking…</p>
+  <pre id="out"></pre>
+  <p><a href="/signup.html">Back to sign up</a></p>
+  <script>
+    (async () => {
+      const load = document.getElementById('load');
+      const out = document.getElementById('out');
+      try {
+        const r = await fetch('/api/health/email');
+        const data = await r.json();
+        out.textContent = JSON.stringify(data, null, 2);
+        if (data.hint === 'OK') {
+          load.innerHTML = '<span class="ok">Email: OK</span> — OTP emails should work.';
+        } else {
+          load.innerHTML = '<span class="bad">Email: not OK</span> — see details below.';
+        }
+      } catch (e) {
+        load.innerHTML = '<span class="bad">Cannot reach API</span>';
+        out.textContent = String(e);
+      }
+    })();
+  </script>
+</body>
+</html>
