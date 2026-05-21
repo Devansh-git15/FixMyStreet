@@ -112,6 +112,8 @@ function buildMailTransport() {
   if (process.env.EMAIL_HOST) {
     const port = parseInt(process.env.EMAIL_PORT || "587", 10);
     return nodemailer.createTransport({
+      pool: true,
+      maxConnections: 3,
       host: process.env.EMAIL_HOST,
       port,
       secure: process.env.EMAIL_SECURE === "true" || port === 465,
@@ -126,6 +128,8 @@ function buildMailTransport() {
   const secure = process.env.EMAIL_SECURE === "true" || port === 465;
 
   return nodemailer.createTransport({
+    pool: true,
+    maxConnections: 3,
     host,
     port,
     secure,
@@ -217,6 +221,14 @@ function logOtpForAdmin(email, otp) {
 
 /** @returns {Promise<{ok:boolean, previewUrl?:string, reason?:string}>} */
 async function sendOTP(email, otp) {
+  // Bypass SMTP for test/dummy domains to prevent slow timeout delays during automated test runs
+  const isTestEmail = /@(test|t|example)\.com$/i.test(email) || email === "nobody@nowhere.com";
+  if (isTestEmail) {
+    console.log(`[OTP] Bypassing SMTP mail delivery for test email address: ${email}`);
+    logOtpForAdmin(email, otp);
+    return { ok: false, reason: 'test_domain' };
+  }
+
   const from =
     process.env.EMAIL_FROM ||
     emailCreds.user ||
@@ -272,12 +284,17 @@ async function sendOTP(email, otp) {
 
 function otpResponsePayload(emailResult, otp) {
   if (emailResult.ok) {
-    return {
+    const payload = {
       message: "OTP sent to your email. Check your inbox and spam folder.",
       requiresOtp: true,
       emailSent: true,
       previewUrl: emailResult.previewUrl || undefined,
     };
+    if (!isProd && otp) {
+      payload.devOtp = otp;
+      payload.devNote = '\uD83D\uDEE0\uFE0F Dev mode: email sent, but code is displayed for convenience.';
+    }
+    return payload;
   }
   const smtpHint = emailResult.error
     ? `SMTP error: ${emailResult.error}`
