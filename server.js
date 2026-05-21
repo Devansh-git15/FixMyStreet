@@ -230,29 +230,44 @@ async function sendOTP(email, otp) {
     html: `<p>Your verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
   };
 
-  try {
-    const t = await initTransporter();
-    if (!t) {
+  // Hard timeout so sendOTP NEVER hangs the HTTP response indefinitely.
+  // The OTP is always logged to console so devs/admins can retrieve it.
+  const SEND_TIMEOUT_MS = 9000;
+  const timeoutResult = new Promise(resolve =>
+    setTimeout(() => {
+      console.warn(`[OTP] Email send timed out for ${email} — OTP still valid (see below)`);
       logOtpForAdmin(email, otp);
-      return { ok: false, reason: "not_configured" };
-    }
+      resolve({ ok: false, reason: 'timeout' });
+    }, SEND_TIMEOUT_MS)
+  );
 
-    const info = await t.sendMail(mailOptions);
-    const previewUrl = nodemailer.getTestMessageUrl(info);
-    if (previewUrl) {
-      console.log(`[OTP] Ethereal preview for ${email}: ${previewUrl}`);
-    } else {
-      console.log(`[OTP] Email sent to ${email}`);
+  const sendAttempt = (async () => {
+    try {
+      const t = await initTransporter();
+      if (!t) {
+        logOtpForAdmin(email, otp);
+        return { ok: false, reason: 'not_configured' };
+      }
+
+      const info = await t.sendMail(mailOptions);
+      const previewUrl = nodemailer.getTestMessageUrl(info);
+      if (previewUrl) {
+        console.log(`[OTP] Ethereal preview for ${email}: ${previewUrl}`);
+      } else {
+        console.log(`[OTP] Email sent to ${email}`);
+      }
+      if (!isProd) logOtpForAdmin(email, otp);
+      return { ok: true, previewUrl: previewUrl || undefined };
+    } catch (err) {
+      console.error('[OTP] Email send failed:', err.message);
+      if (err.code) console.error('[OTP] code:', err.code);
+      if (err.response) console.error('[OTP] SMTP:', err.response);
+      logOtpForAdmin(email, otp);
+      return { ok: false, reason: 'send_failed', error: err.message };
     }
-    if (!isProd) logOtpForAdmin(email, otp);
-    return { ok: true, previewUrl: previewUrl || undefined };
-  } catch (err) {
-    console.error("[OTP] Email send failed:", err.message);
-    if (err.code) console.error("[OTP] code:", err.code);
-    if (err.response) console.error("[OTP] SMTP:", err.response);
-    logOtpForAdmin(email, otp);
-    return { ok: false, reason: "send_failed", error: err.message };
-  }
+  })();
+
+  return Promise.race([sendAttempt, timeoutResult]);
 }
 
 function otpResponsePayload(emailResult) {
@@ -391,8 +406,24 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
       const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
       db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
         if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+
+        // Guard: always respond within 12 seconds even if sendOTP somehow stalls
+        let responded = false;
+        const issueTimeout = setTimeout(() => {
+          if (!responded) {
+            responded = true;
+            console.error('[OTP] issueOtp response timeout — using fallback');
+            logOtpForAdmin(email, otp);
+            res.status(201).json(otpResponsePayload({ ok: false, reason: 'timeout' }));
+          }
+        }, 12000);
+
         sendOTP(email, otp).then((result) => {
-          res.status(201).json(otpResponsePayload(result));
+          clearTimeout(issueTimeout);
+          if (!responded) {
+            responded = true;
+            res.status(201).json(otpResponsePayload(result));
+          }
         });
       });
     };
@@ -476,12 +507,26 @@ app.post("/api/auth/resend-otp", (req, res) => {
 
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
   const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
-  
+
   db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
-      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
-      sendOTP(email, otp).then((result) => {
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+
+    let responded = false;
+    const resendTimeout = setTimeout(() => {
+      if (!responded) {
+        responded = true;
+        logOtpForAdmin(email, otp);
+        res.json(otpResponsePayload({ ok: false, reason: 'timeout' }));
+      }
+    }, 12000);
+
+    sendOTP(email, otp).then((result) => {
+      clearTimeout(resendTimeout);
+      if (!responded) {
+        responded = true;
         res.json(otpResponsePayload(result));
-      });
+      }
+    });
   });
 });
 

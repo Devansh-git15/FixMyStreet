@@ -388,7 +388,9 @@ async function initializeTables() {
         `));
 
         await repairAllSchemas();
+        await runMigrations();
         await createIndexesSafely();
+        await enableRowLevelSecurity();
 
         console.log('✅ PostgreSQL Tables and Indexes initialized successfully.');
 
@@ -398,8 +400,9 @@ async function initializeTables() {
         const existing = await pool.query('SELECT id FROM users WHERE email = $1', [adminEmail]);
         if (existing.rows.length === 0) {
             const hash = await bcrypt.hash('admin123', 10);
+            // Use TRUE (PostgreSQL boolean) for isVerified — avoids strict === 0/1 mismatch
             await pool.query(
-                convertQuery(`INSERT INTO users (fullName, email, password, role, city, isVerified) VALUES ($1, $2, $3, 'admin', 'Chandigarh', 1)`),
+                `INSERT INTO users ("fullName", email, password, role, city, "isVerified", "accountStatus") VALUES ($1, $2, $3, 'admin', 'Chandigarh', TRUE, 'active')`,
                 ['Admin', adminEmail, hash]
             );
             console.log('✅ Admin account seeded (admin@fixmystreet.com / admin123)');
@@ -407,6 +410,45 @@ async function initializeTables() {
     } catch (err) {
         console.error('❌ Database Initialization Error:', err.message);
     }
+}
+
+/**
+ * Enable Row Level Security (RLS) on all app tables.
+ *
+ * WHY: Supabase flags tables without RLS as CRITICAL security issues because
+ * the public REST API (anon key) could expose data. Our Node.js backend
+ * connects via the postgres superuser (pooler URI) which BYPASSES RLS, so
+ * enabling RLS does NOT affect the app in any way — it only prevents
+ * unauthorized access through Supabase's REST/GraphQL API.
+ *
+ * These statements are safe to run on every startup (idempotent in PostgreSQL).
+ */
+async function enableRowLevelSecurity() {
+    const tables = [
+        'users',
+        'otps',
+        'reports',
+        'properties',
+        'comments',
+        'status_history',
+        'session',
+    ];
+    for (const table of tables) {
+        try {
+            // Check if table exists before enabling RLS to avoid errors
+            const exists = await pool.query(
+                `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
+                [table]
+            );
+            if (exists.rows.length > 0) {
+                await pool.query(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+            }
+        } catch (e) {
+            // Non-fatal: log but don't crash startup
+            console.warn(`[DB] RLS enable skipped for ${table}:`, e.message);
+        }
+    }
+    console.log('[DB] ✅ Row Level Security enabled on all public tables (Supabase security)');
 }
 
 const initPromise = initializeTables();

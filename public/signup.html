@@ -418,9 +418,15 @@
             }
 
             const fullName = `${firstName} ${lastName}`;
-
             submitBtn.disabled = true;
             submitBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Processing...';
+
+            // Safety net: re-enable button if server never responds within 25 seconds
+            const signupTimeoutId = setTimeout(() => {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<span>Continue</span> <i class="fa-solid fa-arrow-right"></i>';
+                showError('Request timed out. Please try again — the OTP was saved and may arrive shortly.');
+            }, 25000);
 
             try {
                 const response = await fetch('/api/auth/signup', {
@@ -429,6 +435,7 @@
                     body: JSON.stringify({ fullName, email, phone, password, city, role })
                 });
 
+                clearTimeout(signupTimeoutId);
                 const data = await response.json();
 
                 if (response.ok && data.requiresOtp) {
@@ -452,7 +459,8 @@
                     submitBtn.innerHTML = '<span>Continue</span> <i class="fa-solid fa-arrow-right"></i>';
                 }
             } catch (err) {
-                showError('Cannot connect to server. Make sure the server is running at http://localhost:3000');
+                clearTimeout(signupTimeoutId);
+                showError('Network error. Please check your connection and try again.');
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<span>Continue</span> <i class="fa-solid fa-arrow-right"></i>';
             }
