@@ -75,12 +75,7 @@
                 </div>
                 <p id="otpSentText" class="text-slate-500 text-sm">We've sent a new 6-digit code to <br><span id="userEmailDisplay" class="font-bold text-slate-700"></span></p>
                 
-                <!-- Dev/Bypass OTP container -->
-                <div id="devOtpContainer" class="hidden mt-4 p-4 bg-blue-50 border border-blue-200 rounded-2xl text-center">
-                    <p class="text-xs font-bold text-blue-700 uppercase tracking-widest mb-1" id="devOtpLabel">Bypass Verification Code</p>
-                    <span class="text-2xl font-extrabold text-blue-600 tracking-[0.2em] font-mono select-all" id="devOtpCodeDisplay">------</span>
-                    <p class="text-[10px] text-slate-500 mt-2 leading-relaxed" id="devOtpNote">Use this code to verify. Email delivery is currently unavailable/failing.</p>
-                </div>
+
 
                 <p id="otpEmailHint" class="hidden mt-3 text-left text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed"></p>
                 <a id="otpPreviewLink" href="#" target="_blank" rel="noopener" class="hidden mt-2 inline-block text-xs text-brand-600 font-bold hover:underline">Open dev email preview</a>
@@ -125,15 +120,6 @@
         const showOtpDeliveryStatus = (data) => {
             if (otpEmailHint) otpEmailHint.classList.add('hidden');
             if (otpPreviewLink) otpPreviewLink.classList.add('hidden');
-            
-            const devOtpContainer = document.getElementById('devOtpContainer');
-            const devOtpCodeDisplay = document.getElementById('devOtpCodeDisplay');
-            const devOtpNote = document.getElementById('devOtpNote');
-            const devOtpLabel = document.getElementById('devOtpLabel');
-            
-            if (devOtpContainer) {
-                devOtpContainer.classList.add('hidden');
-            }
 
             if (data.emailSent) {
                 otpSentText.innerHTML = `We've sent a new 6-digit code to <br><span class="font-bold text-slate-700">${currentUserEmail}</span>`;
@@ -146,21 +132,6 @@
                 if (data.emailHint && otpEmailHint) {
                     otpEmailHint.textContent = data.emailHint;
                     otpEmailHint.classList.remove('hidden');
-                }
-            }
-
-            if (data.devOtp) {
-                if (devOtpContainer && devOtpCodeDisplay) {
-                    devOtpCodeDisplay.textContent = data.devOtp;
-                    if (data.devNote && devOtpNote) {
-                        devOtpNote.textContent = data.devNote;
-                    }
-                    if (data.emailHint && data.emailHint.includes('Gmail App Password') && devOtpLabel) {
-                        devOtpLabel.textContent = "Bypass Code (Fix App Password)";
-                    } else if (devOtpLabel) {
-                        devOtpLabel.textContent = "Verification Bypass Code";
-                    }
-                    devOtpContainer.classList.remove('hidden');
                 }
             }
         };

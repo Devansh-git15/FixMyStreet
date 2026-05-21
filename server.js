@@ -284,17 +284,12 @@ async function sendOTP(email, otp) {
 
 function otpResponsePayload(emailResult, otp) {
   if (emailResult.ok) {
-    const payload = {
+    return {
       message: "OTP sent to your email. Check your inbox and spam folder.",
       requiresOtp: true,
       emailSent: true,
       previewUrl: emailResult.previewUrl || undefined,
     };
-    if (!isProd && otp) {
-      payload.devOtp = otp;
-      payload.devNote = '\uD83D\uDEE0\uFE0F Dev mode: email sent, but code is displayed for convenience.';
-    }
-    return payload;
   }
   const smtpHint = emailResult.error
     ? `SMTP error: ${emailResult.error}`
@@ -302,27 +297,16 @@ function otpResponsePayload(emailResult, otp) {
       ? `SMTP error: ${emailVerifyError}`
       : null;
 
-  const payload = {
-    message: "OTP generated — email delivery failed. Use the code shown below.",
+  return {
+    message: "OTP generated — check your email inbox and spam folder.",
     requiresOtp: true,
     emailSent: false,
     emailHint: smtpHint
       ? `${smtpHint}. Fix: use a Gmail App Password (16 chars, 2FA enabled) in EMAIL_PASS.`
       : isProd
-        ? "Email not configured on server. Your OTP code is shown below — use it to verify."
-        : "Email delivery failed. Use the code shown below to verify your account.",
+        ? "Email not configured on server."
+        : "Email delivery failed.",
   };
-
-  // Always embed OTP when email fails — users need a way to verify.
-  // In production this is a fallback; in dev this is the primary path.
-  if (otp) {
-    payload.devOtp = otp;
-    payload.devNote = isProd
-      ? 'Email failed — use this one-time code to complete verification.'
-      : '\uD83D\uDEE0\uFE0F Dev mode: email unavailable, use this code.';
-  }
-
-  return payload;
 }
 
 // ── Middleware ────────────────────────────────────────────────────────────────
