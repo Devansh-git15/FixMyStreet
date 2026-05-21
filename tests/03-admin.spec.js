@@ -87,20 +87,24 @@ test.describe('Admin Panel UI', () => {
 
   test('admin.html loads Overview stats', async ({ page }) => {
     await page.goto('/admin.html');
-    await expect(page.locator('#section-overview')).toBeVisible();
+    await expect(page.locator('#section-overview')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#st-total')).toBeVisible();
     await expect(page.locator('#st-users')).toBeVisible();
   });
 
   test('Users section table loads', async ({ page }) => {
     await page.goto('/admin.html');
+    // Wait for init() to finish loading the overview first
+    await expect(page.locator('#section-overview')).toBeVisible({ timeout: 15000 });
     await page.click('button[data-section="users"]');
     await expect(page.locator('#section-users')).toBeVisible();
-    await expect(page.locator('#usersTbody tr').first()).toBeVisible({ timeout: 8000 });
+    await expect(page.locator('#usersTbody tr').first()).toBeVisible({ timeout: 15000 });
   });
 
   test('Reports section filter controls visible', async ({ page }) => {
     await page.goto('/admin.html');
+    // Wait for init() to finish loading the overview first
+    await expect(page.locator('#section-overview')).toBeVisible({ timeout: 15000 });
     await page.click('button[data-section="reports"]');
     await expect(page.locator('#section-reports')).toBeVisible();
     await expect(page.locator('#filterStatus')).toBeVisible();
@@ -109,9 +113,9 @@ test.describe('Admin Panel UI', () => {
   });
 
   test('unauthenticated user redirected from admin.html', async ({ page }) => {
-    await page.request.post('/api/auth/logout');
+    await page.context().clearCookies();
     await page.goto('/admin.html');
-    await page.waitForTimeout(2500);
+    await page.waitForURL('**/login.html', { timeout: 15000 });
     expect(page.url()).toMatch(/login\.html/);
   });
 

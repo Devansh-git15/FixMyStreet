@@ -9,7 +9,7 @@ const helmet     = require("helmet");
 const path       = require("path");
 const nodemailer = require("nodemailer");
 const db         = require("./database");
-const { pool }   = require("./database");
+const { pool, dbErrorMessage } = require("./database");
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -25,6 +25,7 @@ app.get("/health", (req, res) => res.json({ status: "ok", time: new Date() }));
 // ── Simple in-memory rate limiter for auth routes ────────────────────────────
 const rateLimitStore = new Map();
 function authRateLimit(req, res, next) {
+  if (!isProd) return next();
   const ip = req.ip || req.connection.remoteAddress || 'unknown';
   const now = Date.now();
   const windowMs = 15 * 60 * 1000; // 15 minutes
@@ -199,13 +200,13 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
     return res.status(400).json({ error: "fullName, email and password are required." });
 
   db.get("SELECT id, isVerified FROM users WHERE email = ?", [email], (err, row) => {
-    if (err)  return res.status(500).json({ error: err.message });
+    if (err)  return res.status(500).json({ error: dbErrorMessage(err) });
 
     const issueOtp = () => {
       const otp = Math.floor(100000 + Math.random() * 900000).toString();
       const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
       db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
-        if (err) return res.status(500).json({ error: err.message });
+        if (err) return res.status(500).json({ error: dbErrorMessage(err) });
         sendOTP(email, otp);
         res.status(201).json({ message: "OTP sent to email.", requiresOtp: true });
       });
@@ -223,7 +224,7 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
           `UPDATE users SET fullName=?, phone=?, password=?, city=?, role=? WHERE email=?`,
           [fullName, phone || null, hash, city || null, role || "citizen", email],
           function (err) {
-            if (err) return res.status(500).json({ error: err.message });
+            if (err) return res.status(500).json({ error: dbErrorMessage(err) });
             issueOtp();
           }
         );
@@ -236,7 +237,7 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
           `INSERT INTO users (fullName, email, phone, password, city, role, isVerified, createdAt) VALUES (?, ?, ?, ?, ?, ?, 0, datetime('now'))`,
           [fullName, email, phone || null, hash, city || null, role || "citizen"],
           function (err) {
-            if (err) return res.status(500).json({ error: err.message });
+            if (err) return res.status(500).json({ error: dbErrorMessage(err) });
             issueOtp();
           }
         );
@@ -251,7 +252,7 @@ app.post("/api/auth/verify-otp", (req, res) => {
   if (!email || !otp) return res.status(400).json({ error: "Email and OTP are required." });
 
   db.get("SELECT * FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1", [email], (err, otpRecord) => {
-    if (err) return res.status(500).json({ error: err.message });
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
     if (!otpRecord) return res.status(400).json({ error: "No OTP found for this email." });
     
     if (new Date() > new Date(otpRecord.expiresAt)) {
@@ -263,7 +264,7 @@ app.post("/api/auth/verify-otp", (req, res) => {
     }
 
     db.run("UPDATE users SET isVerified = 1 WHERE email = ?", [email], (err) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       
       // Get user to establish session
       db.get("SELECT id, fullName, role FROM users WHERE email = ?", [email], (err, user) => {
@@ -291,7 +292,7 @@ app.post("/api/auth/resend-otp", (req, res) => {
   const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
   
   db.run(`INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`, [email, otp, expiresAt], (err) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       sendOTP(email, otp);
       res.json({ message: "A new OTP has been sent." });
   });
@@ -304,7 +305,7 @@ app.post("/api/auth/login", authRateLimit, (req, res) => {
     return res.status(400).json({ error: "Email and password are required." });
 
   db.get("SELECT * FROM users WHERE email = ?", [email], (err, user) => {
-    if (err)   return res.status(500).json({ error: err.message });
+    if (err)   return res.status(500).json({ error: dbErrorMessage(err) });
     if (!user) return res.status(400).json({ error: "Invalid credentials." });
     
     if (user.isVerified === 0) {
@@ -379,7 +380,7 @@ app.get("/api/brokers", (req, res) => {
     `SELECT id, fullName FROM users WHERE role = 'broker' AND accountStatus = 'active' ORDER BY fullName ASC`,
     [],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json(rows);
     }
   );
@@ -408,7 +409,7 @@ app.post("/api/reports", requireAuth, (req, res) => {
      description || null, imageUrl || null, priority || "Medium",
      visibility || 'public', targetBrokerId || null],
     function (err) {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.status(201).json({ message: "Report submitted.", complaintId, id: this.lastID });
     }
   );
@@ -444,7 +445,7 @@ app.get("/api/reports", requireAuth, (req, res) => {
   }
 
   db.all(query, params, (err, reports) => {
-    if (err) return res.status(500).json({ error: err.message });
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
 
     // Build quick stats
     const stats = {
@@ -470,7 +471,7 @@ app.get("/api/reports/all", (req, res) => {
       LIMIT 100`,
     [],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json(rows);
     }
   );
@@ -487,7 +488,7 @@ app.get("/api/reports/:id", requireAuth, (req, res) => {
       WHERE r.id = ?`,
     [id],
     (err, report) => {
-      if (err)      return res.status(500).json({ error: err.message });
+      if (err)      return res.status(500).json({ error: dbErrorMessage(err) });
       if (!report)  return res.status(404).json({ error: "Report not found." });
 
       // Access checks
@@ -514,7 +515,7 @@ app.patch("/api/reports/:id/status", requireAdmin, (req, res) => {
 
   // Fetch old status first
   db.get("SELECT status FROM reports WHERE id = ?", [id], (err, report) => {
-    if (err)     return res.status(500).json({ error: err.message });
+    if (err)     return res.status(500).json({ error: dbErrorMessage(err) });
     if (!report) return res.status(404).json({ error: "Report not found." });
 
     const oldStatus  = report.status;
@@ -526,7 +527,7 @@ app.patch("/api/reports/:id/status", requireAdmin, (req, res) => {
         WHERE id = ?`,
       [status, resolvedAt, id],
       function (err) {
-        if (err) return res.status(500).json({ error: err.message });
+        if (err) return res.status(500).json({ error: dbErrorMessage(err) });
 
         // Log to status_history
         db.run(
@@ -558,7 +559,7 @@ app.get("/api/reports/:id/comments", requireAuth, (req, res) => {
       ORDER BY c.createdAt ASC`,
     [id],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json(rows);
     }
   );
@@ -575,14 +576,14 @@ app.post("/api/reports/:id/comments", requireAuth, (req, res) => {
 
   // Make sure report exists
   db.get("SELECT id FROM reports WHERE id = ?", [id], (err, report) => {
-    if (err)     return res.status(500).json({ error: err.message });
+    if (err)     return res.status(500).json({ error: dbErrorMessage(err) });
     if (!report) return res.status(404).json({ error: "Report not found." });
 
     db.run(
       `INSERT INTO comments (reportId, userId, comment) VALUES (?, ?, ?)`,
       [id, userId, comment.trim()],
       function (err) {
-        if (err) return res.status(500).json({ error: err.message });
+        if (err) return res.status(500).json({ error: dbErrorMessage(err) });
         res.status(201).json({ message: "Comment posted.", commentId: this.lastID });
       }
     );
@@ -596,14 +597,14 @@ app.delete("/api/comments/:commentId", requireAuth, (req, res) => {
   const role          = req.session.role;
 
   db.get("SELECT * FROM comments WHERE id = ?", [commentId], (err, comment) => {
-    if (err)      return res.status(500).json({ error: err.message });
+    if (err)      return res.status(500).json({ error: dbErrorMessage(err) });
     if (!comment) return res.status(404).json({ error: "Comment not found." });
 
     if (role !== "admin" && comment.userId !== userId)
       return res.status(403).json({ error: "Cannot delete another user's comment." });
 
     db.run("DELETE FROM comments WHERE id = ?", [commentId], (err) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json({ message: "Comment deleted." });
     });
   });
@@ -626,7 +627,7 @@ app.get("/api/reports/:id/history", requireAuth, (req, res) => {
       ORDER BY h.changedAt ASC`,
     [id],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json(rows);
     }
   );
@@ -643,7 +644,7 @@ app.get("/api/users/me", requireAuth, (req, res) => {
        FROM users WHERE id = ?`,
     [req.session.userId],
     (err, user) => {
-      if (err)  return res.status(500).json({ error: err.message });
+      if (err)  return res.status(500).json({ error: dbErrorMessage(err) });
       if (!user) return res.status(404).json({ error: "User not found." });
       res.json(user);
     }
@@ -664,7 +665,7 @@ app.patch("/api/users/me", requireAuth, (req, res) => {
       WHERE id = ?`,
     [fullName || null, phone || null, city || null, avatarUrl || null, userId],
     function (err) {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       if (fullName) req.session.fullName = fullName;
       res.json({ message: "Profile updated." });
     }
@@ -677,7 +678,7 @@ app.delete("/api/users/me", requireAuth, (req, res) => {
   
   // Delete the user from database
   db.run("DELETE FROM users WHERE id = ?", [userId], function(err) {
-    if (err) return res.status(500).json({ error: err.message });
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
     
     // Destroy the session so they are logged out
     req.session.destroy((err) => {
@@ -699,11 +700,20 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
      FROM reports`,
     [],
     (err, stats) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
 
       db.get("SELECT COUNT(*) AS totalUsers FROM users", [], (err, users) => {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json({ ...stats, totalUsers: users.totalUsers });
+        if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+        // PostgreSQL COUNT/SUM returns bigint (string) — coerce to Number
+        const s = stats || {};
+        res.json({
+          totalReports: Number(s.totalReports || 0),
+          pending:      Number(s.pending || 0),
+          inProgress:   Number(s.inProgress || 0),
+          resolved:     Number(s.resolved || 0),
+          rejected:     Number(s.rejected || 0),
+          totalUsers:   Number((users && users.totalUsers) || 0)
+        });
       });
     }
   );
@@ -718,13 +728,13 @@ app.get("/api/stats/public", (req, res) => {
      FROM reports`,
     [],
     (err, stats) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       db.get("SELECT COUNT(*) AS totalUsers FROM users", [], (err, u) => {
-        if (err) return res.status(500).json({ error: err.message });
+        if (err) return res.status(500).json({ error: dbErrorMessage(err) });
         res.json({
-          totalReports: stats?.totalReports || 0,
-          resolvedCount: stats?.resolvedCount || 0,
-          totalUsers: u?.totalUsers || 0
+          totalReports: Number(stats?.totalReports || 0),
+          resolvedCount: Number(stats?.resolvedCount || 0),
+          totalUsers: Number(u?.totalUsers || 0)
         });
       });
     }
@@ -739,7 +749,7 @@ app.get("/api/admin/users", requireAdmin, (req, res) => {
       ORDER BY createdAt DESC`,
     [],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json(rows);
     }
   );
@@ -757,7 +767,7 @@ app.patch("/api/admin/users/:id/status", requireAdmin, (req, res) => {
   }
 
   db.run("UPDATE users SET accountStatus = ? WHERE id = ?", [status, id], function(err) {
-    if (err) return res.status(500).json({ error: err.message });
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
     res.json({ message: "Account status updated to " + status });
   });
 });
@@ -772,7 +782,7 @@ app.delete("/api/admin/users/:id", requireAdmin, (req, res) => {
   }
 
   db.run("DELETE FROM users WHERE id = ?", [id], function(err) {
-    if (err) return res.status(500).json({ error: err.message });
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
     res.json({ message: "Account permanently deleted." });
   });
 });
@@ -791,7 +801,7 @@ app.get("/api/properties/public", (req, res) => {
          ORDER BY p.createdAt DESC`,
         [],
         (err, rows) => {
-            if (err) return res.status(500).json({ error: err.message });
+            if (err) return res.status(500).json({ error: dbErrorMessage(err) });
             res.json(rows);
         }
     );
@@ -811,7 +821,7 @@ app.get("/api/properties", requireAuth, (req, res) => {
           `SELECT * FROM properties WHERE brokerId = ? ORDER BY createdAt DESC`,
           [req.session.userId],
           (err, rows) => {
-              if (err) return res.status(500).json({ error: err.message });
+              if (err) return res.status(500).json({ error: dbErrorMessage(err) });
               res.json(rows);
           }
       );
@@ -825,7 +835,7 @@ app.get("/api/properties", requireAuth, (req, res) => {
            ORDER BY p.createdAt DESC`,
           [],
           (err, rows) => {
-              if (err) return res.status(500).json({ error: err.message });
+              if (err) return res.status(500).json({ error: dbErrorMessage(err) });
               res.json(rows);
           }
       );
@@ -854,7 +864,7 @@ app.post("/api/properties", requireAuth, (req, res) => {
           status || 'vacant'
       ],
       function (err) {
-          if (err) return res.status(500).json({ error: err.message });
+          if (err) return res.status(500).json({ error: dbErrorMessage(err) });
           res.status(201).json({ message: "Property listed successfully.", id: this.lastID });
       }
   );
@@ -871,7 +881,7 @@ app.patch("/api/properties/:id/status", requireAuth, (req, res) => {
       `UPDATE properties SET status = ? WHERE id = ? AND brokerId = ?`,
       [status, req.params.id, req.session.userId],
       function (err) {
-          if (err) return res.status(500).json({ error: err.message });
+          if (err) return res.status(500).json({ error: dbErrorMessage(err) });
           if (this.changes === 0) return res.status(404).json({ error: "Property not found or unauthorized." });
           res.json({ message: "Property marked as " + status });
       }
@@ -925,7 +935,7 @@ app.patch("/api/properties/:id", requireAuth, (req, res) => {
       req.session.userId,
     ],
     function (err) {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       if (this.changes === 0) return res.status(404).json({ error: "Property not found or unauthorized." });
       res.json({ message: "Property updated successfully." });
     }
@@ -940,7 +950,7 @@ app.delete("/api/properties/:id", requireAuth, (req, res) => {
       `DELETE FROM properties WHERE id = ? AND brokerId = ?`,
       [req.params.id, req.session.userId],
       function (err) {
-          if (err) return res.status(500).json({ error: err.message });
+          if (err) return res.status(500).json({ error: dbErrorMessage(err) });
           if (this.changes === 0) return res.status(404).json({ error: "Property not found or unauthorized." });
           res.json({ message: "Property deleted." });
       }
@@ -996,7 +1006,7 @@ app.get("/api/reports/public", (req, res) => {
     `SELECT id, issueType, latitude, longitude, status, date AS createdAt FROM reports WHERE latitude IS NOT NULL AND latitude != '' AND visibility = 'public' ORDER BY date DESC LIMIT 200`,
     [],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: err.message });
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json(rows);
     }
   );
@@ -1018,6 +1028,11 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error("CRITICAL: Unhandled Rejection at:", promise, "reason:", reason);
 });
 
-app.listen(PORT, () => {
-  console.log(`🚀 FixMyStreet server running at http://localhost:${PORT}`);
+db.initPromise.then(() => {
+  app.listen(PORT, () => {
+    console.log(`🚀 FixMyStreet server running at http://localhost:${PORT}`);
+  });
+}).catch(err => {
+  console.error("CRITICAL: Failed to initialize database:", err);
+  process.exit(1);
 });

@@ -49,8 +49,8 @@ test.describe('Page Auth Guards', () => {
   });
 
   test('dashboard.html is protected → redirects to login', async ({ page }) => {
-    // Explicitly logout via API to be certain
-    await page.request.post('/api/auth/logout');
+    // Explicitly logout to be certain
+    await page.context().clearCookies();
     await page.goto('/dashboard.html');
     await page.waitForURL('**/login.html', { timeout: 15000 });
     // Verify it settled on the login page with the form visible
@@ -66,6 +66,7 @@ test.describe('Page Auth Guards', () => {
   });
 
   test('admin.html is protected → redirects to login', async ({ page }) => {
+    await page.context().clearCookies();
     await page.goto('/admin.html');
     await page.waitForURL('**/login.html', { timeout: 10000 });
     expect(page.url()).toMatch(/login\.html/);

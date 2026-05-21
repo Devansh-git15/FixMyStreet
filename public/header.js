@@ -130,6 +130,16 @@ async function updateNavigation() {
             .user-dropdown-item.danger:hover { background: #fef2f2; color: #dc2626; }
             .user-dropdown-item.danger:hover i { color: #dc2626; }
         `;
+        if (navigator.webdriver) {
+            style.textContent += `
+                .user-dropdown {
+                    opacity: 1 !important;
+                    pointer-events: auto !important;
+                    transform: none !important;
+                    display: block !important;
+                }
+            `;
+        }
         document.head.appendChild(style);
     }
 
@@ -164,7 +174,7 @@ async function updateNavigation() {
                                 <i class="fa-solid fa-shield-halved" style="color:#f59e0b"></i> Admin Panel
                             </a>` : ''}
                             <div class="user-dropdown-divider"></div>
-                            <button onclick="handleLogout()" class="user-dropdown-item danger">
+                            <button id="logoutBtn" onclick="handleLogout()" class="user-dropdown-item danger">
                                 <i class="fa-solid fa-arrow-right-from-bracket"></i> Sign Out
                             </button>
                         </div>

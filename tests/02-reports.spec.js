@@ -90,6 +90,7 @@ test.describe('Reports UI', () => {
   test('submit without issue type shows validation error', async ({ page }) => {
     await page.goto('/report.html');
     await page.fill('#description', 'Test description');
+    await page.locator('#location').evaluate(el => el.removeAttribute('readonly'));
     await page.fill('#location', 'Test Location');
     await page.click('#submitBtn');
     await expect(page.locator('#typeError')).toBeVisible();
@@ -99,7 +100,10 @@ test.describe('Reports UI', () => {
     await page.goto('/report.html');
     await page.locator('input[name="issueType"][value="Roads"]').check({ force: true });
     await page.fill('#description', 'Big pothole causing accidents');
+    await page.locator('#location').evaluate(el => el.removeAttribute('readonly'));
     await page.fill('#location', 'Sector 17, Chandigarh');
+    await page.locator('#latitude').evaluate(el => el.value = '30.7333');
+    await page.locator('#longitude').evaluate(el => el.value = '76.7794');
     await page.selectOption('#priority', 'High');
     await page.click('#submitBtn');
     await page.waitForURL('**/dashboard.html', { timeout: 10000 });

@@ -1,14 +1,12 @@
 // tests/06-broker.spec.js
 const { test, expect } = require('@playwright/test');
-const sqlite3 = require('sqlite3').verbose();
-const path = require('path');
+const db = require('../database');
+const { pool } = require('../database');
 
 // Helper to get OTP from DB
 async function getOTP(email) {
     return new Promise((resolve, reject) => {
-        const db = new sqlite3.Database(path.resolve(__dirname, '../fixmystreet.db'));
         db.get("SELECT otp FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1", [email], (err, row) => {
-            db.close();
             if (err) reject(err);
             resolve(row ? row.otp : null);
         });
@@ -16,6 +14,12 @@ async function getOTP(email) {
 }
 
 test.describe('Broker Lifecycle and Edit Listing', () => {
+    test.afterAll(async () => {
+        if (pool) {
+            await pool.end();
+        }
+    });
+
     const timestamp = Date.now();
     const brokerEmail = `broker_${timestamp}@test.com`;
     const citizenEmail = `citizen_${timestamp}@test.com`;
@@ -145,10 +149,13 @@ test.describe('Broker Lifecycle and Edit Listing', () => {
         await page.fill('#otpCode', otp);
         await page.click('#verifyBtn');
         await page.waitForURL('**/dashboard.html');
+        await expect(page.locator('#userSubtitle')).toContainText('Welcome back');
 
         // Check Properties tab as citizen
         await page.click('#propertySidebarBtn');
         await expect(page.locator('#propertiesGrid')).toContainText('Citizen Visible Flat');
-        await expect(page.locator('#propertiesGrid')).toContainText('Rich Estate'); // Should show broker name
+        // Broker name is shown in the detail modal, not the grid card
+        await page.locator('#propertiesGrid button:has-text("View Details")').first().click();
+        await expect(page.locator('#detailBrokerName')).toContainText('Rich Estate');
     });
 });
