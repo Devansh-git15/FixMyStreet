@@ -73,7 +73,17 @@
                 <div class="w-16 h-16 bg-brand-100 text-brand-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner">
                     <i class="fa-solid fa-envelope-open-text text-2xl"></i>
                 </div>
-                <p class="text-slate-500 text-sm">We've sent a new 6-digit code to <br><span id="userEmailDisplay" class="font-bold text-slate-700"></span></p>
+                <p id="otpSentText" class="text-slate-500 text-sm">We've sent a new 6-digit code to <br><span id="userEmailDisplay" class="font-bold text-slate-700"></span></p>
+                
+                <!-- Dev/Bypass OTP container -->
+                <div id="devOtpContainer" class="hidden mt-4 p-4 bg-blue-50 border border-blue-200 rounded-2xl text-center">
+                    <p class="text-xs font-bold text-blue-700 uppercase tracking-widest mb-1" id="devOtpLabel">Bypass Verification Code</p>
+                    <span class="text-2xl font-extrabold text-blue-600 tracking-[0.2em] font-mono select-all" id="devOtpCodeDisplay">------</span>
+                    <p class="text-[10px] text-slate-500 mt-2 leading-relaxed" id="devOtpNote">Use this code to verify. Email delivery is currently unavailable/failing.</p>
+                </div>
+
+                <p id="otpEmailHint" class="hidden mt-3 text-left text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed"></p>
+                <a id="otpPreviewLink" href="#" target="_blank" rel="noopener" class="hidden mt-2 inline-block text-xs text-brand-600 font-bold hover:underline">Open dev email preview</a>
             </div>
 
             <div class="space-y-2">
@@ -106,6 +116,55 @@
         let currentUserEmail = '';
         let resendInterval;
 
+        // OTP Elements
+        const userEmailDisplay = document.getElementById('userEmailDisplay');
+        const otpSentText     = document.getElementById('otpSentText');
+        const otpEmailHint    = document.getElementById('otpEmailHint');
+        const otpPreviewLink  = document.getElementById('otpPreviewLink');
+
+        const showOtpDeliveryStatus = (data) => {
+            if (otpEmailHint) otpEmailHint.classList.add('hidden');
+            if (otpPreviewLink) otpPreviewLink.classList.add('hidden');
+            
+            const devOtpContainer = document.getElementById('devOtpContainer');
+            const devOtpCodeDisplay = document.getElementById('devOtpCodeDisplay');
+            const devOtpNote = document.getElementById('devOtpNote');
+            const devOtpLabel = document.getElementById('devOtpLabel');
+            
+            if (devOtpContainer) {
+                devOtpContainer.classList.add('hidden');
+            }
+
+            if (data.emailSent) {
+                otpSentText.innerHTML = `We've sent a new 6-digit code to <br><span class="font-bold text-slate-700">${currentUserEmail}</span>`;
+                if (data.previewUrl && otpPreviewLink) {
+                    otpPreviewLink.href = data.previewUrl;
+                    otpPreviewLink.classList.remove('hidden');
+                }
+            } else {
+                otpSentText.innerHTML = `Enter the 6-digit code for <br><span class="font-bold text-slate-700">${currentUserEmail}</span>`;
+                if (data.emailHint && otpEmailHint) {
+                    otpEmailHint.textContent = data.emailHint;
+                    otpEmailHint.classList.remove('hidden');
+                }
+            }
+
+            if (data.devOtp) {
+                if (devOtpContainer && devOtpCodeDisplay) {
+                    devOtpCodeDisplay.textContent = data.devOtp;
+                    if (data.devNote && devOtpNote) {
+                        devOtpNote.textContent = data.devNote;
+                    }
+                    if (data.emailHint && data.emailHint.includes('Gmail App Password') && devOtpLabel) {
+                        devOtpLabel.textContent = "Bypass Code (Fix App Password)";
+                    } else if (devOtpLabel) {
+                        devOtpLabel.textContent = "Verification Bypass Code";
+                    }
+                    devOtpContainer.classList.remove('hidden');
+                }
+            }
+        };
+
         const startResendTimer = () => {
             let timeLeft = 60;
             const resendBtn = document.getElementById('resendOtpBtn');
@@ -129,11 +188,13 @@
             resendBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Sending...';
             resendBtn.disabled = true;
             try {
-                await fetch('/api/auth/resend-otp', {
+                const response = await fetch('/api/auth/resend-otp', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email: currentUserEmail })
                 });
+                const data = await response.json();
+                showOtpDeliveryStatus(data);
             } catch (err) {}
             startResendTimer();
         });
@@ -172,19 +233,25 @@
                     // Account exists but email not verified — show OTP step
                     currentUserEmail = email;
                     
-                    // Fire-and-forget: resend a fresh OTP
-                    fetch('/api/auth/resend-otp', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ email })
-                    });
-
                     document.getElementById('userEmailDisplay').textContent = email;
                     form.classList.add('hidden');
                     otpForm.classList.remove('hidden');
                     document.querySelector('p.text-slate-500').textContent = 'Please verify your email to continue.';
                     startResendTimer();
                     errorMsg.classList.add('hidden');
+
+                    // Trigger and wait for resend-otp to display code if email fails
+                    try {
+                        const resendRes = await fetch('/api/auth/resend-otp', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email })
+                        });
+                        const resendData = await resendRes.json();
+                        showOtpDeliveryStatus(resendData);
+                    } catch (resendErr) {
+                        console.error('Error auto-triggering resend-otp:', resendErr);
+                    }
                 } else {
                     errorMsg.textContent = data.error || 'Login failed. Please try again.';
                     errorMsg.classList.remove('hidden');

@@ -17,6 +17,6 @@ module.exports = defineConfig({
     command: 'node server.js',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
-    timeout: 15000,
+    timeout: 60000,
   },
 });

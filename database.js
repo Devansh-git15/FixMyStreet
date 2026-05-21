@@ -1,3 +1,4 @@
+require('./loadEnv').loadEnvironment();
 const { Pool } = require('pg');
 
 function validateDatabaseUrl() {
@@ -70,7 +71,7 @@ function convertQuery(sql) {
   // Wrap camelCase columns in double quotes so Postgres preserves the case
   const camelCaseColumns = [
     'fullName', 'complaintId', 'issueType', 'targetBrokerId', 'assignedTo', 
-    'resolvedAt', 'avatarUrl', 'accountStatus', 'isVerified', 'createdAt', 'updatedAt', 'brokerId',
+    'resolvedAt', 'avatarUrl', 'imageUrl', 'accountStatus', 'isVerified', 'createdAt', 'updatedAt', 'brokerId',
     'expiresAt', 'reportId', 'changedBy', 'oldStatus', 'newStatus', 'changedAt',
     'reporterName', 'reporterEmail', 'userId', 'changedById', 'changedByName', 'changedByRole',
     'totalReports', 'inProgress', 'totalUsers', 'resolvedCount', 'brokerName', 'brokerEmail', 'brokerPhone'
@@ -88,72 +89,8 @@ function convertQuery(sql) {
   return pgSql;
 }
 
-async function tableExists(name) {
-  const r = await pool.query(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
-    [name]
-  );
-  return r.rows.length > 0;
-}
-
-async function getColumnMap(table) {
-  const { rows } = await pool.query(
-    `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
-    [table]
-  );
-  const map = new Map();
-  for (const r of rows) map.set(r.column_name.toLowerCase(), r.column_name);
-  return map;
-}
-
 function isDuplicateColumnError(err) {
   return err && (err.code === '42701' || /already exists/i.test(err.message));
-}
-
-/** Add or rename a column so the app always sees camelCase (e.g. "userId"). */
-async function ensureColumn(table, camelName, pgType) {
-  if (!(await tableExists(table))) return;
-  const map = await getColumnMap(table);
-  const lower = camelName.toLowerCase();
-
-  try {
-    if (!map.has(lower)) {
-      await pool.query(
-        `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS "${camelName}" ${pgType}`
-      );
-      console.log(`[DB] Added ${table}."${camelName}"`);
-      return;
-    }
-    const actual = map.get(lower);
-    if (actual === camelName) return;
-
-    // e.g. imageurl → "imageUrl" (skip rename if target name already present)
-    if (actual.toLowerCase() === camelName.toLowerCase()) return;
-
-    const from = /[A-Z]/.test(actual) ? `"${actual}"` : actual;
-    await pool.query(`ALTER TABLE ${table} RENAME COLUMN ${from} TO "${camelName}"`);
-    console.log(`[DB] Renamed ${table}.${actual} → "${camelName}"`);
-  } catch (err) {
-    if (isDuplicateColumnError(err)) return;
-    throw err;
-  }
-}
-
-async function createIndexSafe(table, columnName, indexName) {
-  if (!(await tableExists(table))) return;
-  const map = await getColumnMap(table);
-  const lower = columnName.toLowerCase();
-  if (!map.has(lower)) {
-    console.warn(`[DB] Skip index ${indexName}: ${table}.${columnName} missing`);
-    return;
-  }
-  const actual = map.get(lower);
-  const colRef = /[A-Z]/.test(actual) ? `"${actual}"` : actual;
-  try {
-    await pool.query(`CREATE INDEX IF NOT EXISTS ${indexName} ON ${table} (${colRef})`);
-  } catch (e) {
-    console.warn(`[DB] Index ${indexName}:`, e.message);
-  }
 }
 
 const SCHEMA_COLUMNS = {
@@ -205,20 +142,63 @@ const SCHEMA_COLUMNS = {
   ],
 };
 
-async function repairAllSchemas() {
+async function repairAllSchemas(schemaMap) {
   for (const [table, columns] of Object.entries(SCHEMA_COLUMNS)) {
-    for (const [name, type] of columns) {
-      await ensureColumn(table, name, type);
+    const map = schemaMap[table];
+    if (!map) continue;
+    for (const [camelName, pgType] of columns) {
+      const lower = camelName.toLowerCase();
+      try {
+        if (!map.has(lower)) {
+          await pool.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS "${camelName}" ${pgType}`);
+          console.log(`[DB] Added ${table}."${camelName}"`);
+          map.set(lower, camelName);
+        } else {
+          const actual = map.get(lower);
+          if (actual !== camelName) {
+            const from = /[A-Z]/.test(actual) ? `"${actual}"` : actual;
+            await pool.query(`ALTER TABLE ${table} RENAME COLUMN ${from} TO "${camelName}"`);
+            console.log(`[DB] Renamed ${table}.${actual} → "${camelName}"`);
+            map.delete(lower);
+            map.set(lower, camelName);
+          }
+        }
+      } catch (err) {
+        if (!isDuplicateColumnError(err)) throw err;
+      }
     }
   }
 }
 
-async function createIndexesSafely() {
-  await createIndexSafe('reports', 'userId', 'idx_reports_userId');
-  await createIndexSafe('reports', 'status', 'idx_reports_status');
-  await createIndexSafe('reports', 'priority', 'idx_reports_priority');
-  await createIndexSafe('comments', 'reportId', 'idx_comments_reportId');
-  await createIndexSafe('status_history', 'reportId', 'idx_history_reportId');
+async function createIndexesSafely(schemaMap, existingIndexes) {
+  const indexes = [
+    { table: 'reports', column: 'userId', index: 'idx_reports_userId' },
+    { table: 'reports', column: 'status', index: 'idx_reports_status' },
+    { table: 'reports', column: 'priority', index: 'idx_reports_priority' },
+    { table: 'comments', column: 'reportId', index: 'idx_comments_reportId' },
+    { table: 'status_history', column: 'reportId', index: 'idx_history_reportId' },
+  ];
+
+  for (const idx of indexes) {
+    if (existingIndexes.has(idx.index.toLowerCase())) {
+      continue;
+    }
+    const map = schemaMap[idx.table];
+    if (!map) continue;
+    const lower = idx.column.toLowerCase();
+    if (!map.has(lower)) {
+      console.warn(`[DB] Skip index ${idx.index}: ${idx.table}.${idx.column} missing`);
+      continue;
+    }
+    const actual = map.get(lower);
+    const colRef = /[A-Z]/.test(actual) ? `"${actual}"` : actual;
+    try {
+      await pool.query(`CREATE INDEX IF NOT EXISTS ${idx.index} ON ${idx.table} (${colRef})`);
+      console.log(`[DB] Created index ${idx.index}`);
+    } catch (e) {
+      console.warn(`[DB] Index ${idx.index}:`, e.message);
+    }
+  }
 }
 
 const db = {
@@ -299,98 +279,146 @@ async function initializeTables() {
             await pool.query('DROP TABLE IF EXISTS status_history, comments, properties, reports, otps, users CASCADE');
         }
 
-        await pool.query(convertQuery(`
-            CREATE TABLE IF NOT EXISTS users (
-                id          SERIAL PRIMARY KEY,
-                fullName    TEXT    NOT NULL,
-                email       TEXT    UNIQUE NOT NULL,
-                phone       TEXT,
-                password    TEXT    NOT NULL,
-                city        TEXT,
-                role        TEXT    NOT NULL DEFAULT 'citizen',
-                avatarUrl   TEXT,
-                isVerified  INTEGER DEFAULT 0,
-                accountStatus TEXT  DEFAULT 'active',
-                createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updatedAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `));
+        // Get existing tables
+        const { rows: tableRows } = await pool.query(
+            `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+        );
+        const existingTables = new Set(tableRows.map(r => r.table_name));
 
-        await pool.query(convertQuery(`
-            CREATE TABLE IF NOT EXISTS otps (
-                id          SERIAL PRIMARY KEY,
-                email       TEXT    NOT NULL,
-                otp         TEXT    NOT NULL,
-                expiresAt   TEXT    NOT NULL,
-                createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `));
+        if (!existingTables.has('users')) {
+            await pool.query(convertQuery(`
+                CREATE TABLE IF NOT EXISTS users (
+                    id          SERIAL PRIMARY KEY,
+                    fullName    TEXT    NOT NULL,
+                    email       TEXT    UNIQUE NOT NULL,
+                    phone       TEXT,
+                    password    TEXT    NOT NULL,
+                    city        TEXT,
+                    role        TEXT    NOT NULL DEFAULT 'citizen',
+                    avatarUrl   TEXT,
+                    isVerified  INTEGER DEFAULT 0,
+                    accountStatus TEXT  DEFAULT 'active',
+                    createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updatedAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `));
+            console.log('[DB] Created table "users"');
+        }
 
-        await pool.query(convertQuery(`
-            CREATE TABLE IF NOT EXISTS reports (
-                id              SERIAL PRIMARY KEY,
-                complaintId     TEXT    UNIQUE NOT NULL,
-                userId          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                issueType       TEXT    NOT NULL,
-                location        TEXT    NOT NULL,
-                latitude        DOUBLE PRECISION,
-                longitude       DOUBLE PRECISION,
-                description     TEXT,
-                imageUrl        TEXT,
-                priority        TEXT    DEFAULT 'Medium',
-                status          TEXT    DEFAULT 'Pending',
-                visibility      TEXT    DEFAULT 'public',
-                targetBrokerId  INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                assignedTo      INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                resolvedAt      TEXT,
-                date            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updatedAt       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `));
+        if (!existingTables.has('otps')) {
+            await pool.query(convertQuery(`
+                CREATE TABLE IF NOT EXISTS otps (
+                    id          SERIAL PRIMARY KEY,
+                    email       TEXT    NOT NULL,
+                    otp         TEXT    NOT NULL,
+                    expiresAt   TEXT    NOT NULL,
+                    createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `));
+            console.log('[DB] Created table "otps"');
+        }
 
-        await pool.query(convertQuery(`
-            CREATE TABLE IF NOT EXISTS properties (
-                id          SERIAL PRIMARY KEY,
-                brokerId    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                title       TEXT    NOT NULL,
-                description TEXT,
-                price       DOUBLE PRECISION NOT NULL,
-                location    TEXT    NOT NULL,
-                city        TEXT,
-                bedrooms    INTEGER DEFAULT 1,
-                status      TEXT    DEFAULT 'vacant',
-                remarks     TEXT,
-                imageUrl    TEXT,
-                createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `));
+        if (!existingTables.has('reports')) {
+            await pool.query(convertQuery(`
+                CREATE TABLE IF NOT EXISTS reports (
+                    id              SERIAL PRIMARY KEY,
+                    complaintId     TEXT    UNIQUE NOT NULL,
+                    userId          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    issueType       TEXT    NOT NULL,
+                    location        TEXT    NOT NULL,
+                    latitude        DOUBLE PRECISION,
+                    longitude       DOUBLE PRECISION,
+                    description     TEXT,
+                    imageUrl        TEXT,
+                    priority        TEXT    DEFAULT 'Medium',
+                    status          TEXT    DEFAULT 'Pending',
+                    visibility      TEXT    DEFAULT 'public',
+                    targetBrokerId  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    assignedTo      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    resolvedAt      TEXT,
+                    date            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updatedAt       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `));
+            console.log('[DB] Created table "reports"');
+        }
 
-        await pool.query(convertQuery(`
-            CREATE TABLE IF NOT EXISTS comments (
-                id          SERIAL PRIMARY KEY,
-                reportId    INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
-                userId      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                comment     TEXT    NOT NULL,
-                createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `));
+        if (!existingTables.has('properties')) {
+            await pool.query(convertQuery(`
+                CREATE TABLE IF NOT EXISTS properties (
+                    id          SERIAL PRIMARY KEY,
+                    brokerId    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    title       TEXT    NOT NULL,
+                    description TEXT,
+                    price       DOUBLE PRECISION NOT NULL,
+                    location    TEXT    NOT NULL,
+                    city        TEXT,
+                    bedrooms    INTEGER DEFAULT 1,
+                    status      TEXT    DEFAULT 'vacant',
+                    remarks     TEXT,
+                    imageUrl    TEXT,
+                    createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `));
+            console.log('[DB] Created table "properties"');
+        }
 
-        await pool.query(convertQuery(`
-            CREATE TABLE IF NOT EXISTS status_history (
-                id          SERIAL PRIMARY KEY,
-                reportId    INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
-                changedBy   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                oldStatus   TEXT,
-                newStatus   TEXT    NOT NULL,
-                note        TEXT,
-                changedAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `));
+        if (!existingTables.has('comments')) {
+            await pool.query(convertQuery(`
+                CREATE TABLE IF NOT EXISTS comments (
+                    id          SERIAL PRIMARY KEY,
+                    reportId    INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                    userId      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    comment     TEXT    NOT NULL,
+                    createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `));
+            console.log('[DB] Created table "comments"');
+        }
 
-        await repairAllSchemas();
-        await runMigrations();
-        await createIndexesSafely();
-        await enableRowLevelSecurity();
+        if (!existingTables.has('status_history')) {
+            await pool.query(convertQuery(`
+                CREATE TABLE IF NOT EXISTS status_history (
+                    id          SERIAL PRIMARY KEY,
+                    reportId    INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                    changedBy   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    oldStatus   TEXT,
+                    newStatus   TEXT    NOT NULL,
+                    note        TEXT,
+                    changedAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `));
+            console.log('[DB] Created table "status_history"');
+        }
+
+        // Get columns map
+        const { rows: columnRows } = await pool.query(
+            `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
+        );
+        const schemaMap = {};
+        for (const r of columnRows) {
+            if (!schemaMap[r.table_name]) {
+                schemaMap[r.table_name] = new Map();
+            }
+            schemaMap[r.table_name].set(r.column_name.toLowerCase(), r.column_name);
+        }
+
+        // Get existing indexes
+        const { rows: indexRows } = await pool.query(
+            `SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`
+        );
+        const existingIndexes = new Set(indexRows.map(r => r.indexname.toLowerCase()));
+
+        // Perform schema repair and index creation in memory check
+        await repairAllSchemas(schemaMap);
+        await createIndexesSafely(schemaMap, existingIndexes);
+
+        // Enable RLS
+        const finalExistingTables = new Set([...existingTables, 'users', 'otps', 'reports', 'properties', 'comments', 'status_history']);
+        if (existingTables.has('session')) {
+            finalExistingTables.add('session');
+        }
+        await enableRowLevelSecurity(finalExistingTables);
 
         console.log('✅ PostgreSQL Tables and Indexes initialized successfully.');
 
@@ -400,9 +428,9 @@ async function initializeTables() {
         const existing = await pool.query('SELECT id FROM users WHERE email = $1', [adminEmail]);
         if (existing.rows.length === 0) {
             const hash = await bcrypt.hash('admin123', 10);
-            // Use TRUE (PostgreSQL boolean) for isVerified — avoids strict === 0/1 mismatch
+            // Use 1 (integer) for isVerified — matches the INTEGER column type
             await pool.query(
-                `INSERT INTO users ("fullName", email, password, role, city, "isVerified", "accountStatus") VALUES ($1, $2, $3, 'admin', 'Chandigarh', TRUE, 'active')`,
+                `INSERT INTO users ("fullName", email, password, role, city, "isVerified", "accountStatus") VALUES ($1, $2, $3, 'admin', 'Chandigarh', 1, 'active')`,
                 ['Admin', adminEmail, hash]
             );
             console.log('✅ Admin account seeded (admin@fixmystreet.com / admin123)');
@@ -414,16 +442,8 @@ async function initializeTables() {
 
 /**
  * Enable Row Level Security (RLS) on all app tables.
- *
- * WHY: Supabase flags tables without RLS as CRITICAL security issues because
- * the public REST API (anon key) could expose data. Our Node.js backend
- * connects via the postgres superuser (pooler URI) which BYPASSES RLS, so
- * enabling RLS does NOT affect the app in any way — it only prevents
- * unauthorized access through Supabase's REST/GraphQL API.
- *
- * These statements are safe to run on every startup (idempotent in PostgreSQL).
  */
-async function enableRowLevelSecurity() {
+async function enableRowLevelSecurity(existingTables) {
     const tables = [
         'users',
         'otps',
@@ -434,18 +454,13 @@ async function enableRowLevelSecurity() {
         'session',
     ];
     for (const table of tables) {
-        try {
-            // Check if table exists before enabling RLS to avoid errors
-            const exists = await pool.query(
-                `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
-                [table]
-            );
-            if (exists.rows.length > 0) {
+        if (existingTables.has(table)) {
+            try {
                 await pool.query(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+            } catch (e) {
+                // Non-fatal: log but don't crash startup
+                console.warn(`[DB] RLS enable skipped for ${table}:`, e.message);
             }
-        } catch (e) {
-            // Non-fatal: log but don't crash startup
-            console.warn(`[DB] RLS enable skipped for ${table}:`, e.message);
         }
     }
     console.log('[DB] ✅ Row Level Security enabled on all public tables (Supabase security)');

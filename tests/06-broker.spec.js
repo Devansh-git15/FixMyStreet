@@ -1,7 +1,7 @@
 // tests/06-broker.spec.js
 const { test, expect } = require('@playwright/test');
 const db = require('../database');
-const { pool } = require('../database');
+const { pool, initPromise } = require('../database');
 
 // Helper to get OTP from DB
 async function getOTP(email) {
@@ -14,7 +14,16 @@ async function getOTP(email) {
 }
 
 test.describe('Broker Lifecycle and Edit Listing', () => {
+    test.beforeAll(async () => {
+        if (initPromise) {
+            await initPromise;
+        }
+    });
+
     test.afterAll(async () => {
+        if (initPromise) {
+            try { await initPromise; } catch (e) {}
+        }
         if (pool) {
             await pool.end();
         }
@@ -132,6 +141,7 @@ test.describe('Broker Lifecycle and Edit Listing', () => {
         await page.fill('#propLocation', 'Industrial Area');
         await page.click('#savePropBtn');
         await page.click('#logoutBtn');
+        await page.waitForURL('**/index.html');
 
         // 2. Citizen Signup & View
         await page.goto('/signup.html');

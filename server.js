@@ -270,7 +270,7 @@ async function sendOTP(email, otp) {
   return Promise.race([sendAttempt, timeoutResult]);
 }
 
-function otpResponsePayload(emailResult) {
+function otpResponsePayload(emailResult, otp) {
   if (emailResult.ok) {
     return {
       message: "OTP sent to your email. Check your inbox and spam folder.",
@@ -285,16 +285,27 @@ function otpResponsePayload(emailResult) {
       ? `SMTP error: ${emailVerifyError}`
       : null;
 
-  return {
-    message: "Account created. Email could not be sent — see instructions below.",
+  const payload = {
+    message: "OTP generated — email delivery failed. Use the code shown below.",
     requiresOtp: true,
     emailSent: false,
     emailHint: smtpHint
-      ? `${smtpHint} Use a Gmail App Password (16 chars, no spaces) in EMAIL_PASS — not your normal Gmail password. Check Render Logs for [OTP] code.`
+      ? `${smtpHint}. Fix: use a Gmail App Password (16 chars, 2FA enabled) in EMAIL_PASS.`
       : isProd
-        ? "Set EMAIL_USER and EMAIL_PASS on Render (Gmail App Password). Until fixed, find your code in Render → Logs as [OTP] your@email.com → 123456."
-        : "Set EMAIL_USER and EMAIL_PASS in .env, or read [OTP] in the server terminal.",
+        ? "Email not configured on server. Your OTP code is shown below — use it to verify."
+        : "Email delivery failed. Use the code shown below to verify your account.",
   };
+
+  // Always embed OTP when email fails — users need a way to verify.
+  // In production this is a fallback; in dev this is the primary path.
+  if (otp) {
+    payload.devOtp = otp;
+    payload.devNote = isProd
+      ? 'Email failed — use this one-time code to complete verification.'
+      : '\uD83D\uDEE0\uFE0F Dev mode: email unavailable, use this code.';
+  }
+
+  return payload;
 }
 
 // ── Middleware ────────────────────────────────────────────────────────────────
@@ -414,7 +425,7 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
             responded = true;
             console.error('[OTP] issueOtp response timeout — using fallback');
             logOtpForAdmin(email, otp);
-            res.status(201).json(otpResponsePayload({ ok: false, reason: 'timeout' }));
+            res.status(201).json(otpResponsePayload({ ok: false, reason: 'timeout' }, otp));
           }
         }, 12000);
 
@@ -422,7 +433,7 @@ app.post("/api/auth/signup", authRateLimit, (req, res) => {
           clearTimeout(issueTimeout);
           if (!responded) {
             responded = true;
-            res.status(201).json(otpResponsePayload(result));
+            res.status(201).json(otpResponsePayload(result, otp));
           }
         });
       });
@@ -516,7 +527,7 @@ app.post("/api/auth/resend-otp", (req, res) => {
       if (!responded) {
         responded = true;
         logOtpForAdmin(email, otp);
-        res.json(otpResponsePayload({ ok: false, reason: 'timeout' }));
+        res.json(otpResponsePayload({ ok: false, reason: 'timeout' }, otp));
       }
     }, 12000);
 
@@ -524,7 +535,7 @@ app.post("/api/auth/resend-otp", (req, res) => {
       clearTimeout(resendTimeout);
       if (!responded) {
         responded = true;
-        res.json(otpResponsePayload(result));
+        res.json(otpResponsePayload(result, otp));
       }
     });
   });
