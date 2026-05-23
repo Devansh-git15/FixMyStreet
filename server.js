@@ -306,7 +306,7 @@ function logOtpForAdmin(email, otp) {
   console.log(`[OTP] ${email} → ${otp} (valid 10 minutes)`);
 }
 
-/** @returns {Promise<{ok:boolean, previewUrl?:string, reason?:string}>} */
+/** @returns {Promise<{ok:boolean, previewUrl?:string, reason?:string, error?:string, provider?:string}>} */
 async function sendOTP(email, otp) {
   // Bypass SMTP for test/dummy domains to prevent slow timeout delays during automated test runs
   const isTestEmail = /@(test|t|example)\.com$/i.test(email) || email === "nobody@nowhere.com";
@@ -344,11 +344,14 @@ async function sendOTP(email, otp) {
       } else {
         const errText = await response.text();
         console.error(`[OTP] Resend API failed: Status ${response.status} — ${errText}`);
+        logOtpForAdmin(email, otp);
+        return { ok: false, reason: "send_failed", error: `Resend error (status ${response.status}): ${errText}`, provider: "resend" };
       }
     } catch (err) {
       console.error(`[OTP] Resend API request error:`, err.message);
+      logOtpForAdmin(email, otp);
+      return { ok: false, reason: "send_failed", error: `Resend request failed: ${err.message}`, provider: "resend" };
     }
-    console.log("[OTP] Falling back to SMTP connection...");
   }
 
   // 2. Fallback to Nodemailer SMTP transporter
@@ -412,6 +415,23 @@ function otpResponsePayload(emailResult, otp) {
       previewUrl: emailResult.previewUrl || undefined,
     };
   }
+
+  if (emailResult.provider === "resend") {
+    let resendHint = emailResult.error || "Resend API error.";
+    if (resendHint.includes("403") || resendHint.includes("restricted") || resendHint.includes("validation") || resendHint.includes("not_allowed")) {
+      resendHint += " Note: Free Resend accounts can only send emails to the single email address used to register the Resend account. To send to other emails, you must verify your domain in Resend.";
+    }
+    if (process.env.RENDER) {
+      resendHint += " [Render Mode] You can find the generated OTP code in your Render Dashboard under the Logs tab.";
+    }
+    return {
+      message: "OTP generated — check your email inbox and spam folder.",
+      requiresOtp: true,
+      emailSent: false,
+      emailHint: resendHint,
+    };
+  }
+
   const smtpHint = emailResult.error
     ? `SMTP error: ${emailResult.error}`
     : emailVerifyError
@@ -428,6 +448,8 @@ function otpResponsePayload(emailResult, otp) {
 
   if (!isProd) {
     hintText += " [Dev Mode] You can also find the OTP code logged in your server terminal/console logs.";
+  } else if (process.env.RENDER) {
+    hintText += " [Render Mode] You can find the OTP code in your Render Dashboard under the Logs tab.";
   }
 
   return {
