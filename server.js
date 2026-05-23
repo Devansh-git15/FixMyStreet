@@ -37,19 +37,24 @@ if (isProd) app.set('trust proxy', 1);
 function emailHealthPayload() {
   const mask = (addr) =>
     addr ? addr.replace(/(^.).+(@.+$)/, "$1***$2") : null;
+  const resendApiKey = (process.env.RESEND_API_KEY || "").trim();
+  const provider = resendApiKey ? "resend" : (emailCreds.user && emailCreds.pass ? "smtp" : "none");
   return {
     status: "ok",
     time: new Date().toISOString(),
     configured: emailConfigured,
-    user: mask(emailCreds.user),
-    verifyFailed: emailVerifyError || null,
+    provider,
+    user: provider === "smtp" ? mask(emailCreds.user) : null,
+    verifyFailed: provider === "smtp" ? (emailVerifyError || null) : null,
     hint: !emailConfigured
-      ? "Set EMAIL_USER and EMAIL_PASS in Render → Environment (Gmail App Password)."
-      : emailVerifyError && /ENETUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(emailVerifyError)
-        ? "SMTP network error (Render IPv6). Redeploy latest code or set EMAIL_PORT=465 and EMAIL_SECURE=true."
-        : emailVerifyError
-          ? "SMTP login failed — use Gmail App Password with 2FA, not your normal password."
-          : "OK",
+      ? "Set RESEND_API_KEY (recommended) or EMAIL_USER and EMAIL_PASS on Render."
+      : provider === "resend"
+        ? "OK (Resend API)"
+        : emailVerifyError && /ENETUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(emailVerifyError)
+          ? "SMTP network error / port block on Render. Set RESEND_API_KEY for reliable HTTP mail delivery."
+          : emailVerifyError
+            ? "SMTP login failed — use Gmail App Password with 2FA, not your normal password."
+            : "OK (SMTP)",
   };
 }
 
@@ -117,7 +122,8 @@ function getEmailCredentials() {
 }
 
 const emailCreds = getEmailCredentials();
-const emailConfigured = !!(emailCreds.user && emailCreds.pass);
+const resendApiKey = (process.env.RESEND_API_KEY || "").trim();
+const emailConfigured = !!((emailCreds.user && emailCreds.pass) || resendApiKey);
 let transporter = null;
 let transporterInit = null;
 let emailVerifyError = null;
@@ -172,7 +178,9 @@ function buildMailTransport(resolvedGmailIp = null) {
 function initTransporter() {
   if (transporterInit) return transporterInit;
 
-  if (emailConfigured) {
+  const smtpConfigured = !!(emailCreds.user && emailCreds.pass);
+
+  if (smtpConfigured) {
     const smtpHost = process.env.EMAIL_HOST || process.env.EMAIL_SMTP_HOST || "smtp.gmail.com";
     const needsGmailResolve = smtpHost === "smtp.gmail.com";
     
@@ -199,7 +207,7 @@ function initTransporter() {
         .verify()
         .then(() => {
           emailVerifyError = null;
-          console.log("✅ [EMAIL] SMTP login verified — OTP emails can be sent.");
+          console.log("✅ [EMAIL] SMTP login verified — SMTP fallback is ready.");
           return transporter;
         })
         .catch(async (err) => {
@@ -238,9 +246,6 @@ function initTransporter() {
           console.error("❌ [EMAIL] SMTP verify failed:", err.message);
           if (err.code) console.error("   code:", err.code);
           if (err.response) console.error("   response:", err.response);
-          console.error(
-            "   Fix: use a Gmail App Password (not your normal password), 2FA enabled, vars named EMAIL_USER + EMAIL_PASS on Render."
-          );
           return transporter;
         });
     });
@@ -248,14 +253,14 @@ function initTransporter() {
     return transporterInit;
   }
 
+  if (resendApiKey) {
+    console.log("📨 Resend API configured for OTP delivery (HTTP port 443).");
+    transporterInit = Promise.resolve(null);
+    return transporterInit;
+  }
+
   if (isProd) {
-    const partial = ["EMAIL_USER", "EMAIL_ID", "EMAIL_PASS", "EMAIL_PASSWORD"].filter((k) => process.env[k]);
-    console.warn(
-      "⚠️  EMAIL_USER + EMAIL_PASS not set — OTPs are NOT emailed. Add them in Render → Environment (Gmail App Password)."
-    );
-    if (partial.length) {
-      console.warn(`   Found env keys [${partial.join(", ")}] but need BOTH user and app password.`);
-    }
+    console.warn("⚠️  No email: set RESEND_API_KEY (recommended) or EMAIL_USER + EMAIL_PASS on Render.");
     transporterInit = Promise.resolve(null);
     return transporterInit;
   }
@@ -286,13 +291,14 @@ function logStartupEnvStatus() {
   console.log(`  DATABASE_URL     ${on(process.env.DATABASE_URL)}`);
   console.log(`  NODE_ENV         ${process.env.NODE_ENV || "(not set)"}`);
   console.log(`  SESSION_SECRET   ${on(process.env.SESSION_SECRET)}`);
-  console.log(`  EMAIL_USER         ${on(emailCreds.user)} ${mask(emailCreds.user)}`);
-  console.log(`  EMAIL_PASS         ${on(emailCreds.pass)}`);
+  console.log(`  RESEND_API_KEY   ${on(resendApiKey)}`);
+  console.log(`  EMAIL_USER       ${on(emailCreds.user)} ${mask(emailCreds.user)}`);
+  console.log(`  EMAIL_PASS       ${on(emailCreds.pass)}`);
   if (process.env.RENDER && !process.env.DATABASE_URL) {
     console.error("  → Add DATABASE_URL in Render → Environment, then redeploy.");
   }
   if (process.env.RENDER && !emailConfigured) {
-    console.warn("  → Add EMAIL_USER + EMAIL_PASS in Render → Environment for OTP emails.");
+    console.warn("  → Add RESEND_API_KEY (recommended) or EMAIL_USER + EMAIL_PASS in Render → Environment.");
   }
 }
 
@@ -310,6 +316,42 @@ async function sendOTP(email, otp) {
     return { ok: false, reason: 'test_domain' };
   }
 
+  // 1. Try Resend API first if configured (immune to port blocks)
+  if (resendApiKey) {
+    try {
+      console.log(`[OTP] Attempting Resend API delivery for ${email}...`);
+      const resendFrom = process.env.RESEND_FROM || process.env.EMAIL_FROM || "onboarding@resend.dev";
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${resendApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: resendFrom,
+          to: [email],
+          subject: "Your FixMyStreet verification code",
+          text: `Your verification code is ${otp}. It expires in 10 minutes.`,
+          html: `<p>Your verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        console.log(`[OTP] Resend API delivered successfully for ${email}. Msg ID: ${data.id}`);
+        if (!isProd) logOtpForAdmin(email, otp);
+        return { ok: true, provider: "resend" };
+      } else {
+        const errText = await response.text();
+        console.error(`[OTP] Resend API failed: Status ${response.status} — ${errText}`);
+      }
+    } catch (err) {
+      console.error(`[OTP] Resend API request error:`, err.message);
+    }
+    console.log("[OTP] Falling back to SMTP connection...");
+  }
+
+  // 2. Fallback to Nodemailer SMTP transporter
   const from =
     process.env.EMAIL_FROM ||
     emailCreds.user ||
@@ -323,8 +365,6 @@ async function sendOTP(email, otp) {
     html: `<p>Your verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
   };
 
-  // Hard timeout so sendOTP NEVER hangs the HTTP response indefinitely.
-  // The OTP is always logged to console so devs/admins can retrieve it.
   const SEND_TIMEOUT_MS = 9000;
   const timeoutResult = new Promise(resolve =>
     setTimeout(() => {
@@ -379,11 +419,11 @@ function otpResponsePayload(emailResult, otp) {
       : null;
 
   let hintText = smtpHint
-    ? /ENETUNREACH/i.test(smtpHint)
-      ? `${smtpHint} Redeploy latest code (IPv4 fix). Or set EMAIL_PORT=465 and EMAIL_SECURE=true on Render.`
+    ? /ENETUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(smtpHint)
+      ? `${smtpHint}. SMTP ports are blocked on Render. Please add a free RESEND_API_KEY from resend.com to your Render Environment Dashboard.`
       : `${smtpHint} Use a Gmail App Password (16 chars, 2FA) in EMAIL_PASS — not your normal password.`
     : isProd
-      ? "Email not configured on server."
+      ? "Email not configured on server. Set RESEND_API_KEY (recommended) or SMTP variables."
       : "Email delivery failed.";
 
   if (!isProd) {
