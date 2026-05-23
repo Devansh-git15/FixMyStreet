@@ -7,7 +7,17 @@ const cookieParser = require("cookie-parser");
 const bcrypt     = require("bcrypt");
 const helmet     = require("helmet");
 const path       = require("path");
+const dns        = require("dns");
 const nodemailer = require("nodemailer");
+
+// Render has no reliable IPv6 to Gmail — avoid ENETUNREACH on smtp.gmail.com:587
+if (dns.setDefaultResultOrder) {
+  dns.setDefaultResultOrder("ipv4first");
+}
+
+function smtpLookup(hostname, options, callback) {
+  dns.lookup(hostname, { ...(options || {}), family: 4 }, callback);
+}
 const db         = require("./database");
 const { pool, dbErrorMessage } = require("./database");
 
@@ -31,9 +41,11 @@ function emailHealthPayload() {
     verifyFailed: emailVerifyError || null,
     hint: !emailConfigured
       ? "Set EMAIL_USER and EMAIL_PASS in Render → Environment (Gmail App Password)."
-      : emailVerifyError
-        ? "SMTP login failed — use Gmail App Password with 2FA, not your normal password."
-        : "OK",
+      : emailVerifyError && /ENETUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(emailVerifyError)
+        ? "SMTP network error (Render IPv6). Redeploy latest code or set EMAIL_PORT=465 and EMAIL_SECURE=true."
+        : emailVerifyError
+          ? "SMTP login failed — use Gmail App Password with 2FA, not your normal password."
+          : "OK",
   };
 }
 
@@ -108,34 +120,41 @@ let emailVerifyError = null;
 
 function buildMailTransport() {
   const { user, pass } = emailCreds;
+  const smtpBase = {
+    pool: true,
+    maxConnections: 3,
+    auth: { user, pass },
+    lookup: smtpLookup,
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+  };
 
   if (process.env.EMAIL_HOST) {
     const port = parseInt(process.env.EMAIL_PORT || "587", 10);
     return nodemailer.createTransport({
-      pool: true,
-      maxConnections: 3,
+      ...smtpBase,
       host: process.env.EMAIL_HOST,
       port,
       secure: process.env.EMAIL_SECURE === "true" || port === 465,
-      auth: { user, pass },
       tls: { minVersion: "TLSv1.2" },
     });
   }
 
-  // Explicit Gmail SMTP (more reliable on Render than service: "gmail")
+  // Gmail on Render: prefer 465 (SSL) — avoids IPv6 issues on port 587
   const host = process.env.EMAIL_SMTP_HOST || "smtp.gmail.com";
-  const port = parseInt(process.env.EMAIL_PORT || "587", 10);
+  const port = parseInt(
+    process.env.EMAIL_PORT || (isProd ? "465" : "587"),
+    10
+  );
   const secure = process.env.EMAIL_SECURE === "true" || port === 465;
 
   return nodemailer.createTransport({
-    pool: true,
-    maxConnections: 3,
+    ...smtpBase,
     host,
     port,
     secure,
-    auth: { user, pass },
     ...(secure
-      ? {}
+      ? { tls: { minVersion: "TLSv1.2" } }
       : { requireTLS: true, tls: { minVersion: "TLSv1.2" } }),
   });
 }
@@ -302,7 +321,9 @@ function otpResponsePayload(emailResult, otp) {
     requiresOtp: true,
     emailSent: false,
     emailHint: smtpHint
-      ? `${smtpHint}. Fix: use a Gmail App Password (16 chars, 2FA enabled) in EMAIL_PASS.`
+      ? /ENETUNREACH/i.test(smtpHint)
+        ? `${smtpHint} Redeploy latest code (IPv4 fix). Or set EMAIL_PORT=465 and EMAIL_SECURE=true on Render.`
+        : `${smtpHint} Use a Gmail App Password (16 chars, 2FA) in EMAIL_PASS — not your normal password.`
       : isProd
         ? "Email not configured on server."
         : "Email delivery failed.",
