@@ -16,6 +16,10 @@ if (dns.setDefaultResultOrder) {
 }
 
 function smtpLookup(hostname, options, callback) {
+  if (typeof options === "function") {
+    callback = options;
+    options = {};
+  }
   dns.lookup(hostname, { ...(options || {}), family: 4 }, callback);
 }
 const db         = require("./database");
@@ -173,7 +177,35 @@ function initTransporter() {
         console.log("✅ [EMAIL] SMTP login verified — OTP emails can be sent.");
         return transporter;
       })
-      .catch((err) => {
+      .catch(async (err) => {
+        const currentPort = transporter.options.port;
+        const isNetworkError = /ENETUNREACH|ETIMEDOUT|ECONNREFUSED|EADDRNOTAVAIL/i.test(err.message || err.code || "");
+        
+        if (currentPort !== 465 && isNetworkError) {
+          console.warn(`⚠️ [EMAIL] SMTP verify failed on port ${currentPort} with network error. Trying fallback to port 465 (SSL/TLS)...`);
+          try {
+            const fallbackTransporter = nodemailer.createTransport({
+              pool: transporter.options.pool,
+              maxConnections: transporter.options.maxConnections,
+              auth: transporter.options.auth,
+              lookup: transporter.options.lookup,
+              connectionTimeout: transporter.options.connectionTimeout,
+              greetingTimeout: transporter.options.greetingTimeout,
+              host: transporter.options.host,
+              port: 465,
+              secure: true,
+              tls: { minVersion: "TLSv1.2" }
+            });
+            await fallbackTransporter.verify();
+            transporter = fallbackTransporter;
+            emailVerifyError = null;
+            console.log("✅ [EMAIL] SMTP login verified via fallback port 465 — OTP emails can be sent.");
+            return transporter;
+          } catch (fallbackErr) {
+            console.error("❌ [EMAIL] SMTP fallback to port 465 failed:", fallbackErr.message);
+          }
+        }
+
         emailVerifyError = err.message;
         console.error("❌ [EMAIL] SMTP verify failed:", err.message);
         if (err.code) console.error("   code:", err.code);
