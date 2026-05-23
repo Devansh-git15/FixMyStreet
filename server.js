@@ -316,17 +316,23 @@ function otpResponsePayload(emailResult, otp) {
       ? `SMTP error: ${emailVerifyError}`
       : null;
 
+  let hintText = smtpHint
+    ? /ENETUNREACH/i.test(smtpHint)
+      ? `${smtpHint} Redeploy latest code (IPv4 fix). Or set EMAIL_PORT=465 and EMAIL_SECURE=true on Render.`
+      : `${smtpHint} Use a Gmail App Password (16 chars, 2FA) in EMAIL_PASS — not your normal password.`
+    : isProd
+      ? "Email not configured on server."
+      : "Email delivery failed.";
+
+  if (!isProd) {
+    hintText += " [Dev Mode] You can also find the OTP code logged in your server terminal/console logs.";
+  }
+
   return {
     message: "OTP generated — check your email inbox and spam folder.",
     requiresOtp: true,
     emailSent: false,
-    emailHint: smtpHint
-      ? /ENETUNREACH/i.test(smtpHint)
-        ? `${smtpHint} Redeploy latest code (IPv4 fix). Or set EMAIL_PORT=465 and EMAIL_SECURE=true on Render.`
-        : `${smtpHint} Use a Gmail App Password (16 chars, 2FA) in EMAIL_PASS — not your normal password.`
-      : isProd
-        ? "Email not configured on server."
-        : "Email delivery failed.",
+    emailHint: hintText,
   };
 }
 
