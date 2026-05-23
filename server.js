@@ -122,7 +122,7 @@ let transporter = null;
 let transporterInit = null;
 let emailVerifyError = null;
 
-function buildMailTransport() {
+function buildMailTransport(resolvedGmailIp = null) {
   const { user, pass } = emailCreds;
   const smtpBase = {
     pool: true,
@@ -145,12 +145,18 @@ function buildMailTransport() {
   }
 
   // Gmail on Render: prefer 465 (SSL) — avoids IPv6 issues on port 587
-  const host = process.env.EMAIL_SMTP_HOST || "smtp.gmail.com";
+  const isRender = !!process.env.RENDER;
+  const host = resolvedGmailIp || process.env.EMAIL_SMTP_HOST || "smtp.gmail.com";
   const port = parseInt(
-    process.env.EMAIL_PORT || (isProd ? "465" : "587"),
+    process.env.EMAIL_PORT || (isProd || isRender ? "465" : "587"),
     10
   );
   const secure = process.env.EMAIL_SECURE === "true" || port === 465;
+
+  const tls = {
+    minVersion: "TLSv1.2",
+    ...(resolvedGmailIp ? { servername: "smtp.gmail.com" } : {})
+  };
 
   return nodemailer.createTransport({
     ...smtpBase,
@@ -158,8 +164,8 @@ function buildMailTransport() {
     port,
     secure,
     ...(secure
-      ? { tls: { minVersion: "TLSv1.2" } }
-      : { requireTLS: true, tls: { minVersion: "TLSv1.2" } }),
+      ? { tls }
+      : { requireTLS: true, tls }),
   });
 }
 
@@ -167,54 +173,78 @@ function initTransporter() {
   if (transporterInit) return transporterInit;
 
   if (emailConfigured) {
-    transporter = buildMailTransport();
-    console.log(`📨 SMTP configured for ${emailCreds.user} (host: ${process.env.EMAIL_HOST || "smtp.gmail.com"})`);
+    const smtpHost = process.env.EMAIL_HOST || process.env.EMAIL_SMTP_HOST || "smtp.gmail.com";
+    const needsGmailResolve = smtpHost === "smtp.gmail.com";
+    
+    let resolvePromise = Promise.resolve(null);
+    if (needsGmailResolve) {
+      resolvePromise = dns.promises.resolve4("smtp.gmail.com")
+        .then((ips) => (ips && ips.length > 0 ? ips[0] : null))
+        .catch((err) => {
+          console.warn("[EMAIL] DNS resolve4 for smtp.gmail.com failed, using default hostname:", err.message);
+          return null;
+        });
+    }
 
-    transporterInit = transporter
-      .verify()
-      .then(() => {
-        emailVerifyError = null;
-        console.log("✅ [EMAIL] SMTP login verified — OTP emails can be sent.");
-        return transporter;
-      })
-      .catch(async (err) => {
-        const currentPort = transporter.options.port;
-        const isNetworkError = /ENETUNREACH|ETIMEDOUT|ECONNREFUSED|EADDRNOTAVAIL/i.test(err.message || err.code || "");
-        
-        if (currentPort !== 465 && isNetworkError) {
-          console.warn(`⚠️ [EMAIL] SMTP verify failed on port ${currentPort} with network error. Trying fallback to port 465 (SSL/TLS)...`);
-          try {
-            const fallbackTransporter = nodemailer.createTransport({
-              pool: transporter.options.pool,
-              maxConnections: transporter.options.maxConnections,
-              auth: transporter.options.auth,
-              lookup: transporter.options.lookup,
-              connectionTimeout: transporter.options.connectionTimeout,
-              greetingTimeout: transporter.options.greetingTimeout,
-              host: transporter.options.host,
-              port: 465,
-              secure: true,
-              tls: { minVersion: "TLSv1.2" }
-            });
-            await fallbackTransporter.verify();
-            transporter = fallbackTransporter;
-            emailVerifyError = null;
-            console.log("✅ [EMAIL] SMTP login verified via fallback port 465 — OTP emails can be sent.");
-            return transporter;
-          } catch (fallbackErr) {
-            console.error("❌ [EMAIL] SMTP fallback to port 465 failed:", fallbackErr.message);
+    transporterInit = resolvePromise.then((gmailIpv4) => {
+      if (gmailIpv4) {
+        console.log(`📨 SMTP configured for ${emailCreds.user} (resolved smtp.gmail.com to IPv4: ${gmailIpv4})`);
+      } else {
+        console.log(`📨 SMTP configured for ${emailCreds.user} (host: ${smtpHost})`);
+      }
+
+      transporter = buildMailTransport(gmailIpv4);
+
+      return transporter
+        .verify()
+        .then(() => {
+          emailVerifyError = null;
+          console.log("✅ [EMAIL] SMTP login verified — OTP emails can be sent.");
+          return transporter;
+        })
+        .catch(async (err) => {
+          const currentPort = transporter.options.port;
+          const isNetworkError = /ENETUNREACH|ETIMEDOUT|ECONNREFUSED|EADDRNOTAVAIL/i.test(err.message || err.code || "");
+          
+          if (currentPort !== 465 && isNetworkError) {
+            console.warn(`⚠️ [EMAIL] SMTP verify failed on port ${currentPort} with network error. Trying fallback to port 465 (SSL/TLS)...`);
+            try {
+              const fallbackTransporter = nodemailer.createTransport({
+                pool: transporter.options.pool,
+                maxConnections: transporter.options.maxConnections,
+                auth: transporter.options.auth,
+                lookup: transporter.options.lookup,
+                connectionTimeout: transporter.options.connectionTimeout,
+                greetingTimeout: transporter.options.greetingTimeout,
+                host: gmailIpv4 || transporter.options.host,
+                port: 465,
+                secure: true,
+                tls: {
+                  minVersion: "TLSv1.2",
+                  ...(gmailIpv4 ? { servername: "smtp.gmail.com" } : {})
+                }
+              });
+              await fallbackTransporter.verify();
+              transporter = fallbackTransporter;
+              emailVerifyError = null;
+              console.log("✅ [EMAIL] SMTP login verified via fallback port 465 — OTP emails can be sent.");
+              return transporter;
+            } catch (fallbackErr) {
+              console.error("❌ [EMAIL] SMTP fallback to port 465 failed:", fallbackErr.message);
+            }
           }
-        }
 
-        emailVerifyError = err.message;
-        console.error("❌ [EMAIL] SMTP verify failed:", err.message);
-        if (err.code) console.error("   code:", err.code);
-        if (err.response) console.error("   response:", err.response);
-        console.error(
-          "   Fix: use a Gmail App Password (not your normal password), 2FA enabled, vars named EMAIL_USER + EMAIL_PASS on Render."
-        );
-        return transporter;
-      });
+          emailVerifyError = err.message;
+          console.error("❌ [EMAIL] SMTP verify failed:", err.message);
+          if (err.code) console.error("   code:", err.code);
+          if (err.response) console.error("   response:", err.response);
+          console.error(
+            "   Fix: use a Gmail App Password (not your normal password), 2FA enabled, vars named EMAIL_USER + EMAIL_PASS on Render."
+          );
+          return transporter;
+        });
+    });
+
     return transporterInit;
   }
 
