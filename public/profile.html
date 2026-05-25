@@ -195,6 +195,60 @@
                         </div>
                     </div>
 
+                    <!-- Change Password Card -->
+                    <div class="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+                        <div class="h-1 bg-gradient-to-r from-purple-500 to-indigo-500"></div>
+                        <div class="p-8">
+                            <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-3">
+                                <span class="w-8 h-8 rounded-lg bg-purple-100 text-purple-600 flex items-center justify-center text-sm"><i class="fa-solid fa-key"></i></span>
+                                Security / Change Password
+                            </h3>
+                            
+                            <!-- Step 1: Send OTP -->
+                            <div id="requestOtpSection" class="space-y-4">
+                                <p class="text-sm text-slate-500">To change your password, you must first verify your identity. Click the button below to receive a 6-digit verification code in your email.</p>
+                                <button type="button" id="sendPassOtpBtn" onclick="requestPasswordOtp()" class="px-6 py-3 rounded-xl bg-purple-600 text-white font-bold shadow-md hover:bg-purple-700 hover:-translate-y-0.5 active:scale-95 transition-all duration-300 flex items-center gap-2">
+                                    <i class="fa-regular fa-paper-plane"></i> Send Verification Code
+                                </button>
+                            </div>
+
+                            <!-- Step 2: Form to update password (hidden initially) -->
+                            <form id="changePasswordForm" class="space-y-5 hidden">
+                                <div class="p-4 bg-purple-50 text-purple-700 rounded-2xl border border-purple-100 text-xs font-semibold flex items-start gap-2 mb-2 leading-relaxed">
+                                    <i class="fa-solid fa-circle-info mt-0.5"></i>
+                                    <span>Verification code sent to your email. Check your inbox and spam folder, then enter the details below.</span>
+                                </div>
+                                <div class="space-y-2">
+                                    <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Verification Code</label>
+                                    <div class="flex flex-col sm:flex-row gap-3">
+                                        <input type="text" id="passOtp" required placeholder="Enter 6-digit code" pattern="[0-9]{6}" maxlength="6" class="flex-grow px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold focus:outline-none focus:ring-2 focus:ring-purple-100 focus:border-purple-500 focus:bg-white transition-all text-center tracking-[0.2em] text-lg">
+                                        <button type="button" id="verifyPassOtpBtn" onclick="verifyPasswordOtp()" class="px-6 py-3 rounded-xl bg-purple-600 text-white font-bold shadow-md hover:bg-purple-700 active:scale-95 transition-all duration-300 flex items-center justify-center gap-2 whitespace-nowrap">
+                                            Verify Code
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                                    <div class="space-y-2">
+                                        <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">New Password</label>
+                                        <input type="password" id="newPass" required minlength="6" disabled class="w-full px-4 py-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-medium focus:outline-none transition-all cursor-not-allowed">
+                                    </div>
+                                    <div class="space-y-2">
+                                        <label class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Confirm New Password</label>
+                                        <input type="password" id="confirmNewPass" required disabled class="w-full px-4 py-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-medium focus:outline-none transition-all cursor-not-allowed">
+                                    </div>
+                                </div>
+                                <div class="flex gap-3 pt-2">
+                                    <button type="button" onclick="cancelPasswordChange()" class="px-6 py-3.5 rounded-xl bg-slate-100 text-slate-600 font-bold hover:bg-slate-200 active:scale-95 transition-all duration-300">
+                                        Cancel
+                                    </button>
+                                    <button type="submit" id="updatePassBtn" disabled class="px-8 py-3.5 rounded-xl bg-slate-100 text-slate-400 font-bold shadow-none transition-all cursor-not-allowed flex items-center gap-2">
+                                        <i class="fa-solid fa-check"></i> Change Password
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
                     <!-- Reports Summary -->
                     <div class="bg-white rounded-3xl border border-slate-100 shadow-sm p-8 hover-lift transition-all duration-300 group">
                         <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-3">
@@ -256,16 +310,33 @@
 
         async function loadProfile() {
             try {
-                const user = await authGuard({ requireLogin: true });
-                if (!user) return;
+                const userState = await authGuard({ requireLogin: true });
+                if (!userState) return;
+
+                const profileRes = await fetch('/api/users/me');
+                if (!profileRes.ok) throw new Error('Failed to load profile details');
+                const user = await profileRes.json();
 
                 const initials = user.fullName.split(' ').map(n => n[0]).join('').slice(0,2).toUpperCase();
                 document.getElementById('avatarInitials').textContent = initials;
                 document.getElementById('profileName').textContent    = user.fullName;
-                document.getElementById('profileEmail').textContent   = user.email;
+                document.getElementById('profileEmail').textContent   = user.email || 'Not provided';
                 document.getElementById('profilePhone').textContent   = user.phone || 'Not provided';
                 document.getElementById('profileCity').textContent    = user.city  || 'Not set';
-                document.getElementById('profileJoined').textContent  = user.createdAt;
+                
+                // Format joined date nicely
+                let joinedText = user.createdAt;
+                if (user.createdAt) {
+                    const dateObj = new Date(user.createdAt);
+                    if (dateObj.toString() !== 'Invalid Date') {
+                        joinedText = dateObj.toLocaleDateString('en-US', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric'
+                        });
+                    }
+                }
+                document.getElementById('profileJoined').textContent  = joinedText || 'Not set';
                 document.getElementById('profileRole').innerHTML      = `<i class="fa-solid ${user.role === 'admin' ? 'fa-shield-halved' : user.role === 'broker' ? 'fa-briefcase' : 'fa-user'}"></i> ${user.role}`;
 
                 if (user.role === 'broker') {
@@ -319,7 +390,169 @@
             btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Changes';
         });
 
+        async function requestPasswordOtp() {
+            const btn = document.getElementById('sendPassOtpBtn');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending code...';
+            try {
+                const res = await fetch('/api/auth/password-otp', { method: 'POST' });
+                const data = await res.json();
+                if (res.ok) {
+                    showToast('Verification code sent to your email.');
+                    document.getElementById('requestOtpSection').classList.add('hidden');
+                    document.getElementById('changePasswordForm').classList.remove('hidden');
+                } else {
+                    showToast(data.error || 'Failed to send verification code.', 'error');
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fa-regular fa-paper-plane"></i> Send Verification Code';
+                }
+            } catch {
+                showToast('Network error.', 'error');
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-regular fa-paper-plane"></i> Send Verification Code';
+            }
+        }
 
+        let otpVerified = false;
+
+        function checkPasswordFormValidity() {
+            const newPassVal = document.getElementById('newPass').value;
+            const confirmPassVal = document.getElementById('confirmNewPass').value;
+            const btn = document.getElementById('updatePassBtn');
+            if (otpVerified && newPassVal && confirmPassVal) {
+                btn.removeAttribute('disabled');
+                btn.className = "px-8 py-3.5 rounded-xl bg-purple-600 text-white font-bold shadow-lg hover:bg-purple-700 hover:-translate-y-0.5 active:scale-95 transition-all duration-300 flex items-center gap-2";
+            } else {
+                btn.setAttribute('disabled', 'true');
+                btn.className = "px-8 py-3.5 rounded-xl bg-slate-100 text-slate-400 font-bold shadow-none transition-all cursor-not-allowed flex items-center gap-2";
+            }
+        }
+
+        async function verifyPasswordOtp() {
+            const otp = document.getElementById('passOtp').value.trim();
+            const btn = document.getElementById('verifyPassOtpBtn');
+            if (!/^[0-9]{6}$/.test(otp)) {
+                showToast('Please enter a valid 6-digit verification code.', 'error');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Verifying...';
+
+            try {
+                const res = await fetch('/api/auth/verify-password-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ otp })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showToast('Code verified successfully! You can now set your new password.');
+                    otpVerified = true;
+                    
+                    // Unfreeze password fields
+                    const newPass = document.getElementById('newPass');
+                    const confirmNewPass = document.getElementById('confirmNewPass');
+                    newPass.removeAttribute('disabled');
+                    newPass.className = "w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-purple-100 focus:border-purple-500 focus:bg-white transition-all";
+                    confirmNewPass.removeAttribute('disabled');
+                    confirmNewPass.className = "w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-purple-100 focus:border-purple-500 focus:bg-white transition-all";
+
+                    // Freeze OTP input and Verify button
+                    document.getElementById('passOtp').setAttribute('disabled', 'true');
+                    document.getElementById('passOtp').className = "flex-grow px-4 py-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-bold focus:outline-none transition-all text-center tracking-[0.2em] text-lg cursor-not-allowed";
+                    
+                    btn.className = "px-6 py-3 rounded-xl bg-green-600 text-white font-bold shadow-md cursor-not-allowed flex items-center justify-center gap-2 whitespace-nowrap";
+                    btn.innerHTML = '<i class="fa-solid fa-circle-check"></i> Verified';
+                    btn.onclick = null;
+
+                    checkPasswordFormValidity();
+                } else {
+                    showToast(data.error || 'Invalid verification code.', 'error');
+                    btn.disabled = false;
+                    btn.innerHTML = 'Verify Code';
+                }
+            } catch {
+                showToast('Network error.', 'error');
+                btn.disabled = false;
+                btn.innerHTML = 'Verify Code';
+            }
+        }
+
+        function cancelPasswordChange() {
+            document.getElementById('changePasswordForm').reset();
+            document.getElementById('changePasswordForm').classList.add('hidden');
+            document.getElementById('requestOtpSection').classList.remove('hidden');
+            
+            otpVerified = false;
+            
+            // Reset OTP fields
+            const passOtp = document.getElementById('passOtp');
+            passOtp.removeAttribute('disabled');
+            passOtp.className = "flex-grow px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold focus:outline-none focus:ring-2 focus:ring-purple-100 focus:border-purple-500 focus:bg-white transition-all text-center tracking-[0.2em] text-lg";
+            
+            const verifyBtn = document.getElementById('verifyPassOtpBtn');
+            verifyBtn.disabled = false;
+            verifyBtn.className = "px-6 py-3 rounded-xl bg-purple-600 text-white font-bold shadow-md hover:bg-purple-700 active:scale-95 transition-all duration-300 flex items-center justify-center gap-2 whitespace-nowrap";
+            verifyBtn.innerHTML = 'Verify Code';
+            verifyBtn.onclick = verifyPasswordOtp;
+
+            // Reset password inputs
+            const newPass = document.getElementById('newPass');
+            const confirmNewPass = document.getElementById('confirmNewPass');
+            newPass.setAttribute('disabled', 'true');
+            newPass.className = "w-full px-4 py-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-medium focus:outline-none transition-all cursor-not-allowed";
+            confirmNewPass.setAttribute('disabled', 'true');
+            confirmNewPass.className = "w-full px-4 py-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-medium focus:outline-none transition-all cursor-not-allowed";
+
+            checkPasswordFormValidity();
+
+            const btn = document.getElementById('sendPassOtpBtn');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-regular fa-paper-plane"></i> Send Verification Code';
+        }
+
+        document.getElementById('newPass').addEventListener('input', checkPasswordFormValidity);
+        document.getElementById('confirmNewPass').addEventListener('input', checkPasswordFormValidity);
+
+        document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const newPass = document.getElementById('newPass').value;
+            const confirmNewPass = document.getElementById('confirmNewPass').value;
+            const otp = document.getElementById('passOtp').value.trim();
+            const btn = document.getElementById('updatePassBtn');
+
+            if (newPass !== confirmNewPass) {
+                alert('Passwords do not match. Please enter the same password in both fields.');
+                return;
+            }
+            if (newPass.length < 6) {
+                showToast('New password must be at least 6 characters long.', 'error');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Updating...';
+
+            try {
+                const res = await fetch('/api/users/me/password-with-otp', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ otp, newPassword: newPass })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showToast('Password updated successfully!');
+                    cancelPasswordChange();
+                } else {
+                    showToast(data.error || 'Failed to update password.', 'error');
+                }
+            } catch {
+                showToast('Network error.', 'error');
+            }
+            btn.disabled = false;
+            checkPasswordFormValidity();
+        });
 
         async function deleteAccount() {
             if (confirm('Are you absolutely sure you want to delete your account?\n\nThis cannot be undone. You will lose access to FixMyStreet, and your reports will be removed.')) {

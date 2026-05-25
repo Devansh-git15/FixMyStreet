@@ -26,9 +26,19 @@
         .bg-grid-slate-100 { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='32' height='32' fill='none' stroke='%23f1f5f9'%3e%3cpath d='M0 .5H31.5V32'/%3e%3c/svg%3e"); }
         @keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
         .animate-fadein { animation: fadeIn 0.4s ease forwards; }
+        @keyframes slideDown { from{opacity:0;transform:translateY(-20px)} to{opacity:1;transform:translateY(0)} }
+        .toast { animation: slideDown 0.3s ease forwards; }
     </style>
 </head>
 <body class="font-sans text-slate-600 bg-slate-50 antialiased flex flex-col min-h-screen">
+ 
+    <!-- Toast -->
+    <div id="toast" class="fixed top-6 right-6 z-[100] hidden">
+        <div id="toastContent" class="flex items-center gap-3 px-5 py-4 rounded-2xl text-white font-semibold shadow-2xl toast">
+            <i id="toastIcon" class="fa-solid fa-circle-check"></i>
+            <span id="toastMsg"></span>
+        </div>
+    </div>
 
     <!-- Navigation -->
     <nav id="main-navbar" class="fixed w-full z-50 bg-brand-600/95 backdrop-blur-xl border-b border-brand-700 shadow-md">
@@ -107,6 +117,68 @@
         </div>
     </main>
 
+    <!-- Property Detail Modal -->
+    <div id="propDetailModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden animate-fadein relative">
+            <button onclick="closePropDetailModal()" class="absolute top-6 right-6 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/30 text-white flex items-center justify-center backdrop-blur-md transition-all">
+                <i class="fa-solid fa-xmark text-xl"></i>
+            </button>
+            <div class="flex flex-col lg:flex-row h-full max-h-[90vh] overflow-y-auto lg:overflow-hidden">
+                <!-- Left: Image -->
+                <div class="lg:w-1/2 h-64 lg:h-auto relative">
+                    <img id="detailPropImage" src="" class="w-full h-full object-cover">
+                    <div id="detailPropStatus" class="absolute top-6 left-6"></div>
+                    <div class="absolute bottom-6 left-6 px-6 py-3 bg-brand-600 text-white rounded-2xl shadow-2xl font-bold text-xl" id="detailPropPrice"></div>
+                </div>
+                <!-- Right: Content -->
+                <div class="lg:w-1/2 p-8 lg:p-12 flex flex-col justify-between bg-white lg:overflow-y-auto">
+                    <div>
+                        <div class="flex items-center gap-3 mb-4">
+                            <span id="detailPropBeds" class="px-3 py-1 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-black border border-indigo-100"></span>
+                            <span class="text-slate-400 font-bold text-xs uppercase tracking-widest flex items-center gap-2">
+                                <i class="fa-solid fa-location-dot text-brand-400"></i> <span id="detailPropCity"></span>
+                            </span>
+                        </div>
+                        <h2 id="detailPropTitle" class="text-3xl font-black text-slate-900 mb-6 tracking-tight"></h2>
+                        <div class="space-y-6 mb-8">
+                            <div>
+                                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Location & Neighborhood</p>
+                                <p id="detailPropLocation" class="text-slate-700 font-medium"></p>
+                            </div>
+                            <div>
+                                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">About this Property</p>
+                                <p id="detailPropDesc" class="text-slate-600 leading-relaxed"></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pt-8 border-t border-slate-100">
+                        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Interested? Contact the Broker</p>
+                        <div class="p-6 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between gap-4">
+                            <div class="flex items-center gap-4">
+                                <div class="w-12 h-12 rounded-xl bg-brand-600 text-white flex items-center justify-center text-xl shadow-lg">
+                                    <i class="fa-solid fa-user-tie"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <p id="detailBrokerName" class="font-extrabold text-slate-900 truncate"></p>
+                                    <p id="detailBrokerPhone" class="text-sm font-bold text-slate-500"></p>
+                                </div>
+                            </div>
+                            <div class="flex gap-2">
+                                <a id="detailCallLink" href="" class="w-12 h-12 rounded-xl bg-white border border-slate-200 text-brand-600 flex items-center justify-center shadow-sm hover:shadow-md transition-all">
+                                    <i class="fa-solid fa-phone"></i>
+                                </a>
+                                <a id="detailEmailLink" href="" class="px-6 py-3 rounded-xl bg-brand-600 text-white font-bold shadow-lg hover:bg-brand-700 transition-all text-sm whitespace-nowrap">
+                                    Message
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Footer -->
     <footer class="bg-slate-900 text-slate-300 py-12 border-t border-slate-800">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-6">
@@ -120,6 +192,25 @@
 
     <script src="header.js"></script>
     <script>
+        function showToast(msg, type = 'success') {
+            const toast   = document.getElementById('toast');
+            const content = document.getElementById('toastContent');
+            const icon    = document.getElementById('toastIcon');
+            content.className = `flex items-center gap-3 px-5 py-4 rounded-2xl text-white font-semibold shadow-2xl toast ${type === 'error' ? 'bg-red-500' : 'bg-green-500'}`;
+            icon.className    = `fa-solid ${type === 'error' ? 'fa-circle-exclamation' : 'fa-circle-check'}`;
+            document.getElementById('toastMsg').textContent = msg;
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 3500);
+        }
+
+        function handleEmailBrokerClick(event, email) {
+            navigator.clipboard.writeText(email).then(() => {
+                showToast('Broker email copied to clipboard!');
+            }).catch(err => {
+                console.error('Failed to copy broker email:', err);
+            });
+        }
+
         let allProperties = [];
 
         async function fetchProperties() {
@@ -169,6 +260,10 @@
                             </div>
                         </div>
 
+                        <button onclick="openPropDetailModal(${p.id})" class="w-full py-3 mb-6 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-600 font-bold transition flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-circle-info"></i> View Details
+                        </button>
+
                         <div class="pt-6 border-t border-slate-50">
                             <p class="text-[10px] font-black text-slate-400 uppercase mb-3">Broker Contact Details</p>
                             <div class="space-y-2">
@@ -179,7 +274,7 @@
                                     <p class="text-xs font-medium text-slate-500 flex items-center gap-2">
                                         <i class="fa-solid fa-phone text-brand-400 w-4"></i> ${p.brokerPhone}
                                     </p>
-                                    <a href="mailto:${p.brokerEmail}" class="text-xs font-medium text-brand-600 flex items-center gap-2 hover:underline">
+                                    <a href="mailto:${p.brokerEmail}?subject=Inquiry%20regarding%20${encodeURIComponent(p.title)}&body=Hello%20${encodeURIComponent(p.brokerName)},%0D%0A%0D%0AI%20am%20interested%20in%20your%20property%20listing%20%22${encodeURIComponent(p.title)}%22%20located%20at%20${encodeURIComponent(p.location)}.%20Please%20let%20me%20know%20when%20we%20can%20connect." onclick="handleEmailBrokerClick(event, '${p.brokerEmail}')" class="text-xs font-medium text-brand-600 flex items-center gap-2 hover:underline">
                                         <i class="fa-solid fa-envelope w-4 text-brand-400"></i> Email Agent
                                     </a>
                                 </div>
@@ -190,6 +285,56 @@
                 grid.appendChild(card);
             });
         }
+
+        function openPropDetailModal(id) {
+            const p = allProperties.find(item => item.id === id);
+            if (!p) return;
+
+            document.getElementById('detailPropImage').src = p.imageUrl || 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?q=80&w=800';
+            document.getElementById('detailPropTitle').textContent = p.title;
+            document.getElementById('detailPropPrice').textContent = `₹ ${p.price.toLocaleString('en-IN')} / mo`;
+            document.getElementById('detailPropBeds').textContent = `${p.bedrooms} BHK`;
+            document.getElementById('detailPropCity').textContent = p.city;
+            document.getElementById('detailPropLocation').textContent = p.location;
+            document.getElementById('detailPropDesc').textContent = p.description || 'No detailed description provided by the broker.';
+            document.getElementById('detailBrokerName').textContent = p.brokerName;
+            document.getElementById('detailBrokerPhone').textContent = p.brokerPhone;
+            document.getElementById('detailCallLink').href = `tel:${p.brokerPhone}`;
+            const detailEmailLink = document.getElementById('detailEmailLink');
+            detailEmailLink.href = `mailto:${p.brokerEmail}?subject=Inquiry%20regarding%20${encodeURIComponent(p.title)}&body=Hello%20${encodeURIComponent(p.brokerName)},%0D%0A%0D%0AI%20am%20interested%20in%20your%20property%20listing%20%22${encodeURIComponent(p.title)}%22%20located%20at%20${encodeURIComponent(p.location)}.%20Please%20let%20me%20know%20when%20we%20can%20connect.`;
+            detailEmailLink.onclick = (event) => handleEmailBrokerClick(event, p.brokerEmail);
+            
+            const statusColors = {
+                'vacant': 'bg-green-100/90 text-green-700 border-green-200',
+                'rented': 'bg-blue-100/90 text-blue-700 border-blue-200',
+                'occupied': 'bg-orange-100/90 text-orange-700 border-orange-200',
+                'maintenance': 'bg-slate-100/90 text-slate-700 border-slate-200'
+            };
+            const colorCls = statusColors[(p.status || '').toLowerCase()] || statusColors['vacant'];
+            document.getElementById('detailPropStatus').innerHTML = `<span class="px-4 py-2 rounded-xl ${colorCls} text-xs font-black uppercase tracking-widest border backdrop-blur-md shadow-lg">${p.status}</span>`;
+
+            document.getElementById('propDetailModal').classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closePropDetailModal() {
+            document.getElementById('propDetailModal').classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+
+        // Close on escape key
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closePropDetailModal();
+            }
+        });
+
+        // Close on backdrop click
+        document.getElementById('propDetailModal').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('propDetailModal')) {
+                closePropDetailModal();
+            }
+        });
 
         function applyFilters() {
             const city = document.getElementById('filterCity').value;

@@ -431,7 +431,7 @@ async function openReportModal(id) {
             <div class="col-span-2">
                 <p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider mb-1">Media</p>
                 <div class="flex flex-wrap gap-2">
-                    ${report.imageUrl.split(',').map(src => {
+                    ${report.imageUrl.split('|||').map(src => {
                         if(src.startsWith('data:video/')) {
                             return `<video src="${src}" controls class="w-32 h-32 object-cover rounded-lg border border-slate-700"></video>`;
                         }

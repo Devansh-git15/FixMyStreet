@@ -987,25 +987,180 @@ app.get("/api/users/me", requireAuth, (req, res) => {
   );
 });
 
-// PATCH /api/users/me  – Update profile fields
+// PATCH /api/users/me  – Update profile fields dynamically
 app.patch("/api/users/me", requireAuth, (req, res) => {
   const { fullName, phone, city, avatarUrl } = req.body;
   const userId = req.session.userId;
 
-  db.run(
-    `UPDATE users
-        SET fullName  = COALESCE(?, fullName),
-            phone     = COALESCE(?, phone),
-            city      = COALESCE(?, city),
-            avatarUrl = COALESCE(?, avatarUrl)
-      WHERE id = ?`,
-    [fullName || null, phone || null, city || null, avatarUrl || null, userId],
-    function (err) {
-      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
-      if (fullName) req.session.fullName = fullName;
-      res.json({ message: "Profile updated." });
-    }
-  );
+  const updates = [];
+  const params = [];
+
+  if (fullName !== undefined) {
+    updates.push("fullName = ?");
+    params.push(fullName);
+  }
+  if (phone !== undefined) {
+    updates.push("phone = ?");
+    params.push(phone || null);
+  }
+  if (city !== undefined) {
+    updates.push("city = ?");
+    params.push(city || null);
+  }
+  if (avatarUrl !== undefined) {
+    updates.push("avatarUrl = ?");
+    params.push(avatarUrl || null);
+  }
+
+  if (updates.length === 0) {
+    return res.status(400).json({ error: "No fields to update." });
+  }
+
+  params.push(userId);
+  const query = `UPDATE users SET ${updates.join(", ")} WHERE id = ?`;
+
+  db.run(query, params, function (err) {
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+    if (fullName && fullName !== undefined) req.session.fullName = fullName;
+    res.json({ message: "Profile updated." });
+  });
+});
+
+// POST /api/auth/password-otp – Request code for changing password
+app.post("/api/auth/password-otp", requireAuth, (req, res) => {
+  const userId = req.session.userId;
+
+  db.get("SELECT email FROM users WHERE id = ?", [userId], (err, user) => {
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+    if (!user) return res.status(404).json({ error: "User not found." });
+
+    const email = user.email;
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
+
+    db.run(
+      `INSERT INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)`,
+      [email, otp, expiresAt],
+      (otpErr) => {
+        if (otpErr) return res.status(500).json({ error: dbErrorMessage(otpErr) });
+
+        let responded = false;
+        const passwordOtpTimeout = setTimeout(() => {
+          if (!responded) {
+            responded = true;
+            console.error('[OTP] password-otp response timeout — using fallback');
+            logOtpForAdmin(email, otp);
+            res.json(otpResponsePayload({ ok: false, reason: 'timeout' }, otp));
+          }
+        }, 12000);
+
+        sendOTP(email, otp).then((result) => {
+          clearTimeout(passwordOtpTimeout);
+          if (!responded) {
+            responded = true;
+            res.json(otpResponsePayload(result, otp));
+          }
+        });
+      }
+    );
+  });
+});
+
+// POST /api/auth/verify-password-otp – Verify OTP separately before password change
+app.post("/api/auth/verify-password-otp", requireAuth, (req, res) => {
+  const { otp } = req.body;
+  const userId = req.session.userId;
+
+  if (!otp) {
+    return res.status(400).json({ error: "Verification code is required." });
+  }
+
+  db.get("SELECT email FROM users WHERE id = ?", [userId], (err, user) => {
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+    if (!user) return res.status(404).json({ error: "User not found." });
+
+    const email = user.email;
+
+    db.get("SELECT * FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1", [email], (otpGetErr, otpRecord) => {
+      if (otpGetErr) return res.status(500).json({ error: dbErrorMessage(otpGetErr) });
+      if (!otpRecord) return res.status(400).json({ error: "No verification code found for this email." });
+
+      if (new Date() > new Date(otpRecord.expiresAt)) {
+        return res.status(400).json({ error: "Verification code has expired. Please request a new one." });
+      }
+
+      if (otpRecord.otp !== otp) {
+        return res.status(400).json({ error: "Invalid verification code." });
+      }
+
+      req.session.passwordOtpVerified = true;
+      res.json({ message: "Verification successful." });
+    });
+  });
+});
+
+// PATCH /api/users/me/password-with-otp – Verify state and change password securely
+app.patch("/api/users/me/password-with-otp", requireAuth, (req, res) => {
+  const { otp, newPassword } = req.body;
+  const userId = req.session.userId;
+
+  if (!newPassword) {
+    return res.status(400).json({ error: "New password is required." });
+  }
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: "New password must be at least 6 characters long." });
+  }
+
+  const proceedWithPasswordUpdate = () => {
+    bcrypt.hash(newPassword, SALT_ROUNDS, (hashErr, hash) => {
+      if (hashErr) return res.status(500).json({ error: "Error hashing new password." });
+
+      db.run("UPDATE users SET password = ? WHERE id = ?", [hash, userId], function(updateErr) {
+        if (updateErr) return res.status(500).json({ error: dbErrorMessage(updateErr) });
+
+        // Clean up OTP state
+        req.session.passwordOtpVerified = false;
+        db.get("SELECT email FROM users WHERE id = ?", [userId], (err, user) => {
+          if (user) {
+            db.run("DELETE FROM otps WHERE email = ?", [user.email]);
+          }
+        });
+        res.json({ message: "Password updated successfully." });
+      });
+    });
+  };
+
+  // If already verified via the two-step verification endpoint, allow it
+  if (req.session.passwordOtpVerified) {
+    return proceedWithPasswordUpdate();
+  }
+
+  // Otherwise, verify the OTP in this request (one-step fallback)
+  if (!otp) {
+    return res.status(400).json({ error: "Verification code is required." });
+  }
+
+  db.get("SELECT email FROM users WHERE id = ?", [userId], (err, user) => {
+    if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+    if (!user) return res.status(404).json({ error: "User not found." });
+
+    const email = user.email;
+
+    db.get("SELECT * FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1", [email], (otpGetErr, otpRecord) => {
+      if (otpGetErr) return res.status(500).json({ error: dbErrorMessage(otpGetErr) });
+      if (!otpRecord) return res.status(400).json({ error: "No verification code found for this email." });
+
+      if (new Date() > new Date(otpRecord.expiresAt)) {
+        return res.status(400).json({ error: "Verification code has expired. Please request a new one." });
+      }
+
+      if (otpRecord.otp !== otp) {
+        return res.status(400).json({ error: "Invalid verification code." });
+      }
+
+      proceedWithPasswordUpdate();
+    });
+  });
 });
 
 // DELETE /api/users/me  – Delete account
