@@ -10,7 +10,7 @@ const path       = require("path");
 const dns        = require("dns");
 const nodemailer = require("nodemailer");
 
-// Render has no reliable IPv6 to Gmail — avoid ENETUNREACH on smtp.gmail.com:587
+// Avoid ENETUNREACH on smtp.gmail.com:587 by preferring IPv4 resolution first
 if (dns.setDefaultResultOrder) {
   dns.setDefaultResultOrder("ipv4first");
 }
@@ -30,15 +30,14 @@ const PORT = process.env.PORT || 3000;
 const SALT_ROUNDS = 10;
 const isProd = process.env.NODE_ENV === 'production';
 
-// Trust Render's reverse proxy so req.ip is correct and secure cookies work over HTTPS
+// Trust reverse proxy so req.ip is correct and secure cookies work over HTTPS
 if (isProd) app.set('trust proxy', 1);
 
 // Health checks (also under /api/health/* for clarity)
 function emailHealthPayload() {
   const mask = (addr) =>
     addr ? addr.replace(/(^.).+(@.+$)/, "$1***$2") : null;
-  const resendApiKey = (process.env.RESEND_API_KEY || "").trim();
-  const provider = resendApiKey ? "resend" : (emailCreds.user && emailCreds.pass ? "smtp" : "none");
+  const provider = emailCreds.user && emailCreds.pass ? "smtp" : "none";
   return {
     status: "ok",
     time: new Date().toISOString(),
@@ -47,14 +46,12 @@ function emailHealthPayload() {
     user: provider === "smtp" ? mask(emailCreds.user) : null,
     verifyFailed: provider === "smtp" ? (emailVerifyError || null) : null,
     hint: !emailConfigured
-      ? "Set RESEND_API_KEY (recommended) or EMAIL_USER and EMAIL_PASS on Render."
-      : provider === "resend"
-        ? "OK (Resend API)"
-        : emailVerifyError && /ENETUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(emailVerifyError)
-          ? "SMTP network error / port block on Render. Set RESEND_API_KEY for reliable HTTP mail delivery."
-          : emailVerifyError
-            ? "SMTP login failed — use Gmail App Password with 2FA, not your normal password."
-            : "OK (SMTP)",
+      ? "Set EMAIL_USER and EMAIL_PASS."
+      : emailVerifyError && /ENETUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(emailVerifyError)
+        ? "SMTP network error / port block. Check server network configurations."
+        : emailVerifyError
+          ? "SMTP login failed — use a Gmail App Password with 2FA, not your normal password."
+          : "OK (SMTP)",
   };
 }
 
@@ -63,7 +60,7 @@ app.get("/health/email", (req, res) => res.json(emailHealthPayload()));
 app.get("/api/health", (req, res) => res.json({ status: "ok", time: new Date() }));
 app.get("/api/health/email", (req, res) => res.json(emailHealthPayload()));
 
-// Home page (explicit so / always works on Render)
+// Home page (explicit so / always works in production)
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
@@ -122,8 +119,7 @@ function getEmailCredentials() {
 }
 
 const emailCreds = getEmailCredentials();
-const resendApiKey = (process.env.RESEND_API_KEY || "").trim();
-const emailConfigured = !!((emailCreds.user && emailCreds.pass) || resendApiKey);
+const emailConfigured = !!(emailCreds.user && emailCreds.pass);
 let transporter = null;
 let transporterInit = null;
 let emailVerifyError = null;
@@ -150,11 +146,9 @@ function buildMailTransport(resolvedGmailIp = null) {
     });
   }
 
-  // Gmail on Render: prefer 465 (SSL) — avoids IPv6 issues on port 587
-  const isRender = !!process.env.RENDER;
   const host = resolvedGmailIp || process.env.EMAIL_SMTP_HOST || "smtp.gmail.com";
   const port = parseInt(
-    process.env.EMAIL_PORT || (isProd || isRender ? "465" : "587"),
+    process.env.EMAIL_PORT || (isProd ? "465" : "587"),
     10
   );
   const secure = process.env.EMAIL_SECURE === "true" || port === 465;
@@ -253,14 +247,8 @@ function initTransporter() {
     return transporterInit;
   }
 
-  if (resendApiKey) {
-    console.log("📨 Resend API configured for OTP delivery (HTTP port 443).");
-    transporterInit = Promise.resolve(null);
-    return transporterInit;
-  }
-
   if (isProd) {
-    console.warn("⚠️  No email: set RESEND_API_KEY (recommended) or EMAIL_USER + EMAIL_PASS on Render.");
+    console.warn("⚠️  No email: set EMAIL_USER + EMAIL_PASS variables on the server.");
     transporterInit = Promise.resolve(null);
     return transporterInit;
   }
@@ -291,15 +279,8 @@ function logStartupEnvStatus() {
   console.log(`  DATABASE_URL     ${on(process.env.DATABASE_URL)}`);
   console.log(`  NODE_ENV         ${process.env.NODE_ENV || "(not set)"}`);
   console.log(`  SESSION_SECRET   ${on(process.env.SESSION_SECRET)}`);
-  console.log(`  RESEND_API_KEY   ${on(resendApiKey)}`);
   console.log(`  EMAIL_USER       ${on(emailCreds.user)} ${mask(emailCreds.user)}`);
   console.log(`  EMAIL_PASS       ${on(emailCreds.pass)}`);
-  if (process.env.RENDER && !process.env.DATABASE_URL) {
-    console.error("  → Add DATABASE_URL in Render → Environment, then redeploy.");
-  }
-  if (process.env.RENDER && !emailConfigured) {
-    console.warn("  → Add RESEND_API_KEY (recommended) or EMAIL_USER + EMAIL_PASS in Render → Environment.");
-  }
 }
 
 function logOtpForAdmin(email, otp) {
@@ -316,45 +297,7 @@ async function sendOTP(email, otp) {
     return { ok: false, reason: 'test_domain' };
   }
 
-  // 1. Try Resend API first if configured (immune to port blocks)
-  if (resendApiKey) {
-    try {
-      console.log(`[OTP] Attempting Resend API delivery for ${email}...`);
-      const resendFrom = process.env.RESEND_FROM || process.env.EMAIL_FROM || "onboarding@resend.dev";
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${resendApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: resendFrom,
-          to: [email],
-          subject: "Your FixMyStreet verification code",
-          text: `Your verification code is ${otp}. It expires in 10 minutes.`,
-          html: `<p>Your verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        console.log(`[OTP] Resend API delivered successfully for ${email}. Msg ID: ${data.id}`);
-        if (!isProd) logOtpForAdmin(email, otp);
-        return { ok: true, provider: "resend" };
-      } else {
-        const errText = await response.text();
-        console.error(`[OTP] Resend API failed: Status ${response.status} — ${errText}`);
-        logOtpForAdmin(email, otp);
-        return { ok: false, reason: "send_failed", error: `Resend error (status ${response.status}): ${errText}`, provider: "resend" };
-      }
-    } catch (err) {
-      console.error(`[OTP] Resend API request error:`, err.message);
-      logOtpForAdmin(email, otp);
-      return { ok: false, reason: "send_failed", error: `Resend request failed: ${err.message}`, provider: "resend" };
-    }
-  }
-
-  // 2. Fallback to Nodemailer SMTP transporter
+  // Fallback to Nodemailer SMTP transporter
   const from =
     process.env.EMAIL_FROM ||
     emailCreds.user ||
@@ -416,22 +359,6 @@ function otpResponsePayload(emailResult, otp) {
     };
   }
 
-  if (emailResult.provider === "resend") {
-    let resendHint = emailResult.error || "Resend API error.";
-    if (resendHint.includes("403") || resendHint.includes("restricted") || resendHint.includes("validation") || resendHint.includes("not_allowed")) {
-      resendHint += " Note: Free Resend accounts can only send emails to the single email address used to register the Resend account. To send to other emails, you must verify your domain in Resend.";
-    }
-    if (process.env.RENDER) {
-      resendHint += " [Render Mode] You can find the generated OTP code in your Render Dashboard under the Logs tab.";
-    }
-    return {
-      message: "OTP generated — check your email inbox and spam folder.",
-      requiresOtp: true,
-      emailSent: false,
-      emailHint: resendHint,
-    };
-  }
-
   const smtpHint = emailResult.error
     ? `SMTP error: ${emailResult.error}`
     : emailVerifyError
@@ -439,17 +366,13 @@ function otpResponsePayload(emailResult, otp) {
       : null;
 
   let hintText = smtpHint
-    ? /ENETUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(smtpHint)
-      ? `${smtpHint}. SMTP ports are blocked on Render. Please add a free RESEND_API_KEY from resend.com to your Render Environment Dashboard.`
-      : `${smtpHint} Use a Gmail App Password (16 chars, 2FA) in EMAIL_PASS — not your normal password.`
+    ? `${smtpHint} Use a Gmail App Password (16 chars, 2FA) in EMAIL_PASS — not your normal password.`
     : isProd
-      ? "Email not configured on server. Set RESEND_API_KEY (recommended) or SMTP variables."
+      ? "Email not configured on server. Set SMTP variables."
       : "Email delivery failed.";
 
   if (!isProd) {
     hintText += " [Dev Mode] You can also find the OTP code logged in your server terminal/console logs.";
-  } else if (process.env.RENDER) {
-    hintText += " [Render Mode] You can find the OTP code in your Render Dashboard under the Logs tab.";
   }
 
   return {
@@ -479,7 +402,7 @@ app.use(helmet({
 app.use(cookieParser());
 app.use(
   session({
-    // Use PostgreSQL to store sessions so they survive Render restarts
+    // Use PostgreSQL to store sessions so they survive server restarts
     store: pool ? new pgSession({
       pool,
       tableName: 'session',
@@ -491,7 +414,7 @@ app.use(
     cookie: { 
       maxAge: 24 * 60 * 60 * 1000, // 24 hours
       httpOnly: true,
-      // Enable secure cookies on production (Render uses HTTPS)
+      // Enable secure cookies on production (HTTPS)
       secure: isProd,
       sameSite: isProd ? 'none' : 'lax',
     },
@@ -1455,20 +1378,26 @@ process.on('unhandledRejection', (reason, promise) => {
 
 logStartupEnvStatus();
 
-Promise.all([db.initPromise, initTransporter()])
-  .then(() => {
-    app.listen(PORT, "0.0.0.0", () => {
-      const url = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
-      console.log(`🚀 FixMyStreet server running at ${url}`);
-      console.log(`   Health: ${url}/health`);
-      console.log(`   Email:  ${url}/api/health/email`);
-      console.log(`   Status: ${url}/status.html`);
-      if (emailVerifyError) {
-        console.warn("⚠️  Server is up but email is NOT working — fix EMAIL_PASS (Gmail App Password).");
-      }
+// Export the app for Vercel serverless environment
+module.exports = app;
+
+// Only start the listening server if not running as a Vercel serverless function
+if (!process.env.VERCEL) {
+  Promise.all([db.initPromise, initTransporter()])
+    .then(() => {
+      app.listen(PORT, "0.0.0.0", () => {
+        const url = process.env.APP_URL || (process.env.KOYEB_PUBLIC_DOMAIN ? `https://${process.env.KOYEB_PUBLIC_DOMAIN}` : `http://localhost:${PORT}`);
+        console.log(`🚀 FixMyStreet server running at ${url}`);
+        console.log(`   Health: ${url}/health`);
+        console.log(`   Email:  ${url}/api/health/email`);
+        console.log(`   Status: ${url}/status.html`);
+        if (emailVerifyError) {
+          console.warn("⚠️  Server is up but email is NOT working — fix EMAIL_PASS (Gmail App Password).");
+        }
+      });
+    })
+    .catch((err) => {
+      console.error("CRITICAL: Startup failed:", err.message || err);
+      process.exit(1);
     });
-  })
-  .catch((err) => {
-    console.error("CRITICAL: Startup failed:", err.message || err);
-    process.exit(1);
-  });
+}

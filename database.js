@@ -4,7 +4,7 @@ const { Pool } = require('pg');
 function validateDatabaseUrl() {
   const url = process.env.DATABASE_URL;
   if (!url) {
-    console.error('[DB] DATABASE_URL is missing. Set it in Render → Environment (or a local .env file).');
+    console.error('[DB] DATABASE_URL is missing. Set it in your environment variables (or a local .env file).');
     return false;
   }
   let parsed;
@@ -31,7 +31,7 @@ function validateDatabaseUrl() {
   }
 
   if (host.includes('db.') && host.includes('.supabase.co') && !url.includes('sslmode=')) {
-    console.warn('[DB] Direct Supabase host (port 5432) can fail on Render (IPv6). Prefer the Transaction pooler URI on port 6543.');
+    console.warn('[DB] Direct Supabase host (port 5432) can fail on some host platforms due to IPv6 issues. Prefer the Transaction pooler URI on port 6543.');
   }
 
   return true;
@@ -44,7 +44,7 @@ if (!validateDatabaseUrl()) {
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false,
-  // Connection pool settings tuned for Render + Supabase free tier
+  // Connection pool settings tuned for Supabase free tier
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
@@ -273,7 +273,7 @@ async function initializeTables() {
         const isProd = process.env.NODE_ENV === 'production';
         const resetDb = process.env.RESET_DB === 'true';
 
-        // Dev-only: wipe app tables when explicitly requested (never on Render production)
+        // Dev-only: wipe app tables when explicitly requested (never in production)
         if (!isProd && resetDb) {
             console.warn('[DB] RESET_DB=true — dropping app tables (sessions preserved)');
             await pool.query('DROP TABLE IF EXISTS status_history, comments, properties, reports, otps, users CASCADE');
@@ -475,7 +475,7 @@ function dbErrorMessage(err) {
   console.error('[DB]', msg);
   if (process.env.NODE_ENV === 'production') {
     if (/ECIRCUITBREAKER|circuit breaker|authentication failures/i.test(msg)) {
-      return 'Database login was temporarily blocked after too many failed attempts. Wait 2–5 minutes, verify DATABASE_URL on Render, then try again.';
+      return 'Database login was temporarily blocked after too many failed attempts. Wait 2–5 minutes, verify DATABASE_URL on the server, then try again.';
     }
     if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|tenant|user not found|password authentication failed/i.test(msg)) {
       return 'Database is unreachable. Check DATABASE_URL on the server (Supabase pooler URI, port 6543).';

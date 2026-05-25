@@ -15,11 +15,6 @@ function loadEnvironment() {
     return;
   }
 
-  if (process.env.RENDER) {
-    console.log("[ENV] Running on Render — using Dashboard → Environment (no .env file needed).");
-    return;
-  }
-
   // Local run without .env: still try default dotenv path quietly
   require("dotenv").config({ quiet: true });
 }
