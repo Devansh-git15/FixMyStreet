@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fixmystreet-cache-v9';
+const CACHE_NAME = 'fixmystreet-cache-v18';
 const staticAssets = [
   '/',
   '/index.html',
