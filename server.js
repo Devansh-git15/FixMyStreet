@@ -389,9 +389,7 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 // Request Logger
 app.use((req, res, next) => {
-  if (req.method === 'POST' && req.url.includes('/api/reports')) {
-    console.log(`[${new Date().toISOString()}] 📤 Incoming Report Submission... Size: ${req.get('content-length') || 'unknown'} bytes`);
-  }
+  console.log(`[${new Date().toISOString()}] 📥 REQ: ${req.method} ${req.url}`);
   next();
 });
 
@@ -619,26 +617,34 @@ app.post("/api/auth/resend-otp", (req, res) => {
 // POST /api/auth/login
 app.post("/api/auth/login", authRateLimit, (req, res) => {
   const { email, password } = req.body;
+  console.log(`[AUTH] Login attempt for email: ${email}`);
   if (!email || !password)
     return res.status(400).json({ error: "Email and password are required." });
 
+  console.log(`[AUTH] Querying user from DB...`);
   db.get("SELECT * FROM users WHERE email = ?", [email], (err, user) => {
+    console.log(`[AUTH] DB query callback returned. err: ${err ? err.message : null}, user found: ${!!user}`);
     if (err)   return res.status(500).json({ error: dbErrorMessage(err) });
     if (!user) return res.status(400).json({ error: "Invalid credentials." });
 
     // Use falsy check: PostgreSQL returns boolean false, SQLite returns integer 0
     if (!user.isVerified) {
+      console.log(`[AUTH] User is not verified`);
       return res.status(403).json({ error: "Your account is not verified. Please verify your email first." });
     }
 
     if (user.accountStatus === 'suspended') {
+      console.log(`[AUTH] User is suspended`);
       return res.status(403).json({ error: "Your account has been temporarily suspended." });
     }
     if (user.accountStatus === 'deactivated') {
+      console.log(`[AUTH] User is deactivated`);
       return res.status(403).json({ error: "Your account has been permanently deactivated." });
     }
 
+    console.log(`[AUTH] Comparing password hash...`);
     bcrypt.compare(password, user.password, (bcryptErr, match) => {
+      console.log(`[AUTH] bcrypt match: ${match}, err: ${bcryptErr ? bcryptErr.message : null}`);
       if (bcryptErr) {
         console.error('[AUTH] bcrypt error:', bcryptErr.message);
         return res.status(500).json({ error: "Server error during authentication." });
@@ -872,6 +878,17 @@ app.patch("/api/reports/:id/status", requireAdmin, (req, res) => {
           [id, changedBy, oldStatus, status, note || null]
         );
 
+        // Fetch report owner and insert notification
+        db.get("SELECT userId, complaintId FROM reports WHERE id = ?", [id], (err, reportData) => {
+          if (!err && reportData) {
+            const msg = `Your report ${reportData.complaintId} status was updated to "${status}".`;
+            db.run(
+              `INSERT INTO notifications (userId, reportId, message, isRead) VALUES (?, ?, ?, 0)`,
+              [reportData.userId, id, msg]
+            );
+          }
+        });
+
         res.json({ message: `Status updated to "${status}".`, oldStatus, newStatus: status });
       }
     );
@@ -965,6 +982,36 @@ app.get("/api/reports/:id/history", requireAuth, (req, res) => {
     (err, rows) => {
       if (err) return res.status(500).json({ error: dbErrorMessage(err) });
       res.json(rows);
+    }
+  );
+});
+
+// =============================================================================
+// NOTIFICATION ROUTES
+// =============================================================================
+
+// GET /api/notifications  – Get all status updates / notifications for logged in user
+app.get("/api/notifications", requireAuth, (req, res) => {
+  const userId = req.session.userId;
+  db.all(
+    `SELECT * FROM notifications WHERE userId = ? ORDER BY createdAt DESC`,
+    [userId],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+      res.json(rows);
+    }
+  );
+});
+
+// POST /api/notifications/mark-read  – Mark all notifications as read for logged in user
+app.post("/api/notifications/mark-read", requireAuth, (req, res) => {
+  const userId = req.session.userId;
+  db.run(
+    `UPDATE notifications SET isRead = 1 WHERE userId = ?`,
+    [userId],
+    (err) => {
+      if (err) return res.status(500).json({ error: dbErrorMessage(err) });
+      res.json({ message: "Notifications marked as read." });
     }
   );
 });

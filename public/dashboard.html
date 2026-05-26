@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
 <head>
+    <script>
+        // Apply theme early to prevent flash of light theme
+        (function() {
+            const t = localStorage.getItem('theme') || 'system';
+            const isDark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            if (isDark) document.documentElement.classList.add('dark');
+            else document.documentElement.classList.remove('dark');
+        })();
+    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard | FixMyStreet</title>
@@ -15,8 +24,10 @@
     <!-- Leaflet JS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
     <script>
         tailwind.config = {
+            darkMode: 'class',
             theme: {
                 extend: {
                     fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
@@ -132,6 +143,10 @@
             <div class="md:hidden flex space-x-2 overflow-x-auto pb-4 mb-6 no-scrollbar">
                 <button onclick="switchTab('reports')" class="tab-btn-mobile active px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap bg-brand-600 text-white shadow-md">Complaints</button>
                 <button id="propertyTabBtnMobile" onclick="switchTab('properties')" class="tab-btn-mobile px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap bg-white text-slate-600 border border-slate-100 shadow-sm">Real Estate</button>
+                <button id="updatesTabBtnMobile" onclick="switchTab('updates')" class="tab-btn-mobile px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap bg-white text-slate-600 border border-slate-100 shadow-sm flex items-center gap-2">
+                    <span>Updates</span>
+                    <span id="notificationBadgeMobile" class="hidden px-2 py-0.5 text-[10px] font-bold text-white bg-red-500 rounded-full min-w-[18px] text-center">0</span>
+                </button>
             </div>
 
             <!-- Stats Grid (Civic) -->
@@ -298,6 +313,26 @@
                             <!-- Property cards injected here -->
                         </div>
                     </div>
+
+                    <!-- Updates View -->
+                    <div id="updatesView" class="hidden animate-fadein">
+                        <h4 class="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-3 mb-6">
+                            <span class="w-8 h-8 rounded-lg bg-red-100 dark:bg-red-950 text-red-600 dark:text-red-400 flex items-center justify-center text-sm"><i class="fa-solid fa-bell"></i></span>
+                            Status Updates & Notifications
+                        </h4>
+                        
+                        <div id="emptyNotifications" class="hidden text-center py-20 bg-white dark:bg-slate-900 rounded-3xl border-2 border-dashed border-slate-100 dark:border-slate-800 animate-fadein">
+                            <div class="w-20 h-20 bg-slate-50 dark:bg-slate-800 text-slate-300 dark:text-slate-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                                <i class="fa-regular fa-bell-slash text-3xl"></i>
+                            </div>
+                            <h3 class="text-xl font-bold text-slate-800 dark:text-white mb-2">All Caught Up!</h3>
+                            <p class="text-slate-500 dark:text-slate-400 max-w-xs mx-auto">You have no new updates or notifications at this time.</p>
+                        </div>
+
+                        <div id="notificationsList" class="space-y-4 animate-fadein">
+                            <!-- Notifications injected here -->
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Sidebar -->
@@ -321,6 +356,16 @@
                                     <span id="propertySidebarText" class="font-bold text-slate-700 group-hover:text-brand-600 transition-colors">My Properties</span>
                                 </div>
                                 <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-brand-400 transition"></i>
+                            </button>
+                            <button id="updatesSidebarBtn" onclick="switchTab('updates')" class="w-full flex items-center justify-between p-5 hover:bg-slate-50 transition group sidebar-tab relative">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center text-sm"><i class="fa-solid fa-bell"></i></div>
+                                    <span class="font-bold text-slate-700 group-hover:text-brand-600 transition-colors">Updates & Notifications</span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <span id="notificationBadge" class="hidden px-2.5 py-0.5 text-[10px] font-black text-white bg-red-500 rounded-full min-w-[20px] text-center shadow-md animate-pulse">0</span>
+                                    <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-brand-400 transition"></i>
+                                </div>
                             </button>
                             <a href="profile.html" class="flex items-center justify-between p-5 hover:bg-slate-50 transition group">
                                 <div class="flex items-center gap-3">
@@ -641,9 +686,9 @@
                     const propertySidebarText = document.getElementById('propertySidebarText');
                     if (propertySidebarText) propertySidebarText.textContent = 'My Properties';
 
-                    // Hide mobile tab switcher for brokers (both always visible)
+                    // Do not hide mobile tab switcher for brokers anymore, so they can switch to Updates tab
                     const mobileTabBar = document.querySelector('.md\\:hidden.flex.space-x-2');
-                    if (mobileTabBar) mobileTabBar.style.display = 'none';
+                    if (mobileTabBar) mobileTabBar.style.display = '';
 
                 } else {
                     // Citizen: default view — only reports
@@ -658,6 +703,7 @@
 
                 await fetchReports();
                 await fetchProperties();
+                await fetchNotifications();
 
             } catch (err) {
                 console.error('Dashboard error:', err);
@@ -716,6 +762,7 @@
             if (!window.user) return;
             const reportsView = document.getElementById('reportsView');
             const propertiesView = document.getElementById('propertiesView');
+            const updatesView = document.getElementById('updatesView');
             const civicStats = document.getElementById('civicStats');
             const propertyStats = document.getElementById('propertyStats');
             const mainActionBtn = document.getElementById('mainActionBtn');
@@ -726,9 +773,16 @@
                 b.classList.remove('active', 'border-l-4', 'border-brand-600');
             });
 
+            // Mobile buttons reset
+            document.querySelectorAll('.tab-btn-mobile').forEach(b => {
+                b.classList.remove('active', 'bg-brand-600', 'text-white', 'shadow-md');
+                b.classList.add('bg-white', 'text-slate-600', 'border', 'border-slate-100', 'shadow-sm');
+            });
+
             if (tab === 'reports') {
                 reportsView.classList.remove('hidden');
                 propertiesView.classList.add('hidden');
+                updatesView.classList.add('hidden');
                 civicStats.classList.remove('hidden');
                 propertyStats.classList.add('hidden');
                 
@@ -742,10 +796,18 @@
                     mainActionBtn.className = mainActionBtn.className.replace('bg-indigo-600', 'bg-brand-600').replace('hover:bg-indigo-700', 'hover:bg-brand-700');
                 }
                 
-                document.querySelector('.sidebar-tab:first-child').classList.add('active', 'border-l-4', 'border-brand-600');
-            } else {
+                document.querySelector('.sidebar-tab:first-child')?.classList.add('active', 'border-l-4', 'border-brand-600');
+                
+                // Mobile button active
+                const mobileBtn = document.querySelector('button[onclick="switchTab(\'reports\')"]');
+                if (mobileBtn) {
+                    mobileBtn.classList.add('active', 'bg-brand-600', 'text-white', 'shadow-md');
+                    mobileBtn.classList.remove('bg-white', 'text-slate-600', 'border', 'border-slate-100', 'shadow-sm');
+                }
+            } else if (tab === 'properties') {
                 reportsView.classList.add('hidden');
                 propertiesView.classList.remove('hidden');
+                updatesView.classList.add('hidden');
                 civicStats.classList.add('hidden');
                 propertyStats.classList.remove('hidden');
                 
@@ -764,7 +826,32 @@
                         });
                     };
                 }
-                document.getElementById('propertySidebarBtn').classList.add('active', 'border-l-4', 'border-brand-600');
+                document.getElementById('propertySidebarBtn')?.classList.add('active', 'border-l-4', 'border-brand-600');
+                
+                // Mobile button active
+                const mobileBtn = document.getElementById('propertyTabBtnMobile');
+                if (mobileBtn) {
+                    mobileBtn.classList.add('active', 'bg-brand-600', 'text-white', 'shadow-md');
+                    mobileBtn.classList.remove('bg-white', 'text-slate-600', 'border', 'border-slate-100', 'shadow-sm');
+                }
+            } else if (tab === 'updates') {
+                reportsView.classList.add('hidden');
+                propertiesView.classList.add('hidden');
+                updatesView.classList.remove('hidden');
+                civicStats.classList.add('hidden');
+                propertyStats.classList.add('hidden');
+                
+                document.getElementById('updatesSidebarBtn')?.classList.add('active', 'border-l-4', 'border-brand-600');
+                
+                // Mobile button active
+                const mobileBtn = document.getElementById('updatesTabBtnMobile');
+                if (mobileBtn) {
+                    mobileBtn.classList.add('active', 'bg-brand-600', 'text-white', 'shadow-md');
+                    mobileBtn.classList.remove('bg-white', 'text-slate-600', 'border', 'border-slate-100', 'shadow-sm');
+                }
+                
+                // Mark all notifications as read
+                markNotificationsAsRead();
             }
         }
 
@@ -1210,6 +1297,124 @@
             document.getElementById('main-navbar').style.transform = (st > lastST && st > 10) ? 'translateY(-100%)' : 'translateY(0)';
             lastST = Math.max(0, st);
         });
+
+        async function fetchNotifications() {
+            try {
+                const res = await fetch('/api/notifications');
+                if (!res.ok) throw new Error();
+                const notifications = await res.json();
+                
+                // Update badges
+                const unreadCount = notifications.filter(n => n.isRead === 0).length;
+                const badge = document.getElementById('notificationBadge');
+                const badgeMobile = document.getElementById('notificationBadgeMobile');
+                
+                if (unreadCount > 0) {
+                    if (badge) {
+                        badge.textContent = unreadCount;
+                        badge.classList.remove('hidden');
+                    }
+                    if (badgeMobile) {
+                        badgeMobile.textContent = unreadCount;
+                        badgeMobile.classList.remove('hidden');
+                    }
+                } else {
+                    if (badge) badge.classList.add('hidden');
+                    if (badgeMobile) badgeMobile.classList.add('hidden');
+                }
+
+                // Render in updates view
+                const list = document.getElementById('notificationsList');
+                const empty = document.getElementById('emptyNotifications');
+                
+                if (notifications.length === 0) {
+                    list.classList.add('hidden');
+                    empty.classList.remove('hidden');
+                } else {
+                    list.classList.remove('hidden');
+                    empty.classList.add('hidden');
+                    list.innerHTML = '';
+                    
+                    notifications.forEach(n => {
+                        const date = new Date(n.createdAt).toLocaleString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                        });
+                        
+                        const item = document.createElement('div');
+                        const isUnread = n.isRead === 0;
+                        item.className = `p-5 rounded-2xl border transition-all duration-300 flex items-start gap-4 hover:-translate-y-0.5 shadow-sm hover:shadow-md
+                            ${isUnread 
+                                ? 'bg-gradient-to-r from-red-50/80 to-white dark:from-red-950/20 dark:to-slate-900 border-red-200 dark:border-red-900/50' 
+                                : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800'}`;
+                        
+                        let iconHtml = '<div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center text-lg shrink-0"><i class="fa-solid fa-bell"></i></div>';
+                        if (n.message.toLowerCase().includes('resolved')) {
+                            iconHtml = '<div class="w-10 h-10 rounded-xl bg-green-50 dark:bg-green-950/30 text-green-600 flex items-center justify-center text-lg shrink-0"><i class="fa-solid fa-circle-check"></i></div>';
+                        } else if (n.message.toLowerCase().includes('in progress')) {
+                            iconHtml = '<div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-blue-600 flex items-center justify-center text-lg shrink-0"><i class="fa-solid fa-clock"></i></div>';
+                        } else if (n.message.toLowerCase().includes('rejected')) {
+                            iconHtml = '<div class="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/30 text-red-600 flex items-center justify-center text-lg shrink-0"><i class="fa-solid fa-circle-xmark"></i></div>';
+                        }
+
+                        item.innerHTML = `
+                            ${iconHtml}
+                            <div class="flex-grow space-y-1">
+                                <div class="flex justify-between items-start gap-4">
+                                    <p class="text-sm font-semibold text-slate-700 dark:text-slate-300 leading-relaxed">${n.message}</p>
+                                    ${isUnread ? '<span class="px-2 py-0.5 text-[8px] font-black uppercase bg-red-500 text-white rounded-full shrink-0 tracking-wider">New</span>' : ''}
+                                </div>
+                                <div class="flex items-center gap-3 text-[11px] text-slate-400 font-medium">
+                                    <span>${date}</span>
+                                    <span>•</span>
+                                    <button onclick="viewReportFromNotification(${n.reportId})" class="text-brand-600 dark:text-brand-400 font-bold hover:underline transition">View Report Details</button>
+                                </div>
+                            </div>
+                        `;
+                        list.appendChild(item);
+                    });
+                }
+            } catch (err) {
+                console.error('Fetch notifications error:', err);
+            }
+        }
+
+        async function markNotificationsAsRead() {
+            try {
+                const res = await fetch('/api/notifications/mark-read', { method: 'POST' });
+                if (res.ok) {
+                    const badge = document.getElementById('notificationBadge');
+                    const badgeMobile = document.getElementById('notificationBadgeMobile');
+                    if (badge) badge.classList.add('hidden');
+                    if (badgeMobile) badgeMobile.classList.add('hidden');
+                    await fetchNotifications();
+                }
+            } catch (err) {
+                console.error('Mark read error:', err);
+            }
+        }
+
+        async function viewReportFromNotification(reportId) {
+            let report = allReports.find(r => r.id === reportId);
+            if (!report) {
+                try {
+                    const res = await fetch('/api/reports');
+                    const data = await res.json();
+                    allReports = data.reports || [];
+                    report = allReports.find(r => r.id === reportId);
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+            if (report) {
+                openModal(report);
+            } else {
+                alert('Report details could not be found.');
+            }
+        }
 
         loadDashboard();
     </script>

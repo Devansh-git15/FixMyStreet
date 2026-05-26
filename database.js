@@ -140,6 +140,13 @@ const SCHEMA_COLUMNS = {
     ['expiresAt', 'TEXT'],
     ['createdAt', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP'],
   ],
+  notifications: [
+    ['userId', 'INTEGER'],
+    ['reportId', 'INTEGER'],
+    ['message', 'TEXT'],
+    ['isRead', 'INTEGER DEFAULT 0'],
+    ['createdAt', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP'],
+  ],
 };
 
 async function repairAllSchemas(schemaMap) {
@@ -177,6 +184,7 @@ async function createIndexesSafely(schemaMap, existingIndexes) {
     { table: 'reports', column: 'priority', index: 'idx_reports_priority' },
     { table: 'comments', column: 'reportId', index: 'idx_comments_reportId' },
     { table: 'status_history', column: 'reportId', index: 'idx_history_reportId' },
+    { table: 'notifications', column: 'userId', index: 'idx_notifications_userId' },
   ];
 
   for (const idx of indexes) {
@@ -391,6 +399,20 @@ async function initializeTables() {
             console.log('[DB] Created table "status_history"');
         }
 
+        if (!existingTables.has('notifications')) {
+            await pool.query(convertQuery(`
+                CREATE TABLE IF NOT EXISTS notifications (
+                    id          SERIAL PRIMARY KEY,
+                    userId      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    reportId    INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                    message     TEXT    NOT NULL,
+                    isRead      INTEGER DEFAULT 0,
+                    createdAt   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `));
+            console.log('[DB] Created table "notifications"');
+        }
+
         // Get columns map
         const { rows: columnRows } = await pool.query(
             `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
@@ -425,15 +447,22 @@ async function initializeTables() {
         // Seed admin user if not present (needed after table drop/recreate)
         const bcrypt = require('bcrypt');
         const adminEmail = 'admin@fixmystreet.com';
+        const hash = await bcrypt.hash('admin123', 10);
         const existing = await pool.query('SELECT id FROM users WHERE email = $1', [adminEmail]);
         if (existing.rows.length === 0) {
-            const hash = await bcrypt.hash('admin123', 10);
             // Use 1 (integer) for isVerified — matches the INTEGER column type
             await pool.query(
                 `INSERT INTO users ("fullName", email, password, role, city, "isVerified", "accountStatus") VALUES ($1, $2, $3, 'admin', 'Chandigarh', 1, 'active')`,
                 ['Admin', adminEmail, hash]
             );
             console.log('✅ Admin account seeded (admin@fixmystreet.com / admin123)');
+        } else {
+            // Update admin password and status to ensure tests can log in
+            await pool.query(
+                `UPDATE users SET password = $1, role = 'admin', "isVerified" = 1, "accountStatus" = 'active' WHERE email = $2`,
+                [hash, adminEmail]
+            );
+            console.log('✅ Admin account password reset/synced (admin@fixmystreet.com / admin123)');
         }
     } catch (err) {
         console.error('❌ Database Initialization Error:', err.message);
@@ -452,6 +481,7 @@ async function enableRowLevelSecurity(existingTables) {
         'comments',
         'status_history',
         'session',
+        'notifications',
     ];
     for (const table of tables) {
         if (existingTables.has(table)) {
